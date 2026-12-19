@@ -822,6 +822,27 @@ previous_gap = "The existing SIP counter checker covered only an incoming server
 enforcement = "Native cases reject the opposite direction, empty and duplicated campaigns, failure, active calls, and truncated counters."
 
 [[cases]]
+source = "xtask/tests/sip_authentication.rs"
+test = "a_call_sends_its_later_requests_to_the_received_contact"
+invariant = "A fixture telephone reaches the gateway only through the Contact that the gateway returned."
+previous_gap = "The fixture sent every request to the address it already knew, so a gateway that advertised a wildcard address passed."
+enforcement = "The scenario sends ACK and BYE to the received Contact, and a seeded wildcard listener fails the first answered call."
+
+[[cases]]
+source = "xtask/tests/sip_authentication.rs"
+test = "the_call_fixture_changes_only_the_lines_that_need_the_telephone_server"
+invariant = "The call fixture exercises the listener, ports, and endpoints of a real installation."
+previous_gap = "The fixture rewrote the listener to a loopback address before each campaign and hid the shipped wildcard listener."
+enforcement = "The fixture's settings equal the rendered settings except for two dialplan lines, and a private network supplies the addresses."
+
+[[cases]]
+source = "xtask/tests/sip_authentication.rs"
+test = "a_connected_call_needs_both_answered_phones_and_the_original_number"
+invariant = "An answered call stays connected after the gateway's acknowledgment wait ends."
+previous_gap = "Every fixture call ended after one second, so a call that the gateway dropped after 32 seconds passed."
+enforcement = "A call with every shipped setting lasts 35 seconds, and the observed connection must outlast the acknowledgment wait."
+
+[[cases]]
 source = "deploy/rusterisk/telephone_contact_replacement_test.rs"
 test = "authenticated_registration_replaces_only_previous_contacts"
 invariant = "An authenticated replacement can receive calls after the previous contact disconnects."
