@@ -9,9 +9,12 @@ const PASSWORD: &str = "gatewayAuthenticationFixture";
 const ARI_PASSWORD: &str = "ariAuthenticationFixture";
 const CALLER: &str = "0312345678";
 const PHONE_ADDRESS: &str = "192.0.2.10";
-// A telephone sends its ACK and BYE to this Contact, while SIPp always sends to the address that it dialed.
-const ANSWER: &str = r#"<recv response="200"><action><ereg regexp="sip:([^@]*@)?127[.]0[.]0[.]1:15060[;&gt;]" search_in="hdr" header="Contact:" check_it="true" assign_to="contact"/></action></recv>
-<Reference variables="contact"/>
+// A telephone sends its ACK and BYE to the Contact in the answer.
+const ANSWER: &str = r#"<recv response="200"><action>
+<ereg regexp="sip:([^@]*@)?([^:;&gt;]+):([0-9]+)" search_in="hdr" header="Contact:" check_it="true" assign_to="target,user,host,port"/>
+<setdest host="[$host]" port="[$port]" protocol="udp"/>
+</action></recv>
+<Reference variables="user"/>
 "#;
 
 pub fn check_channel(
@@ -109,13 +112,19 @@ impl Drop for Container {
 fn message(
     method: &str,
     sequence: u8,
+    answered: bool,
     user: &str,
     password: &str,
     authenticated: bool,
     body: bool,
 ) -> String {
     let from = if method == "REGISTER" { user } else { CALLER };
-    let target = if method == "REGISTER" { "" } else { "1@" };
+    let (uri, branch) = match (method, answered) {
+        // An ACK for an answer starts its own transaction, and each later request goes to Contact.
+        (_, true) => ("[$target]", format!("{sequence}-answered")),
+        ("REGISTER", false) => ("sip:[remote_ip]:[remote_port]", sequence.to_string()),
+        (_, false) => ("sip:1@[remote_ip]:[remote_port]", sequence.to_string()),
+    };
     let to = if method == "REGISTER" { user } else { "1" };
     let tag = if matches!(method, "ACK" | "BYE") {
         "[peer_tag_param]"
@@ -138,7 +147,7 @@ fn message(
         "Content-Length: 0\n\n"
     };
     format!(
-        "<send{retransmit}><![CDATA[\n{method} sip:{target}[remote_ip]:[remote_port] SIP/2.0\nVia: SIP/2.0/UDP [local_ip]:[local_port];branch=z9hG4bK-[call_number]-{sequence}\nFrom: <sip:{from}@[remote_ip]>;tag=[call_number]\nTo: <sip:{to}@[remote_ip]>{tag}\nCall-ID: [call_id]\nCSeq: {sequence} {method}\nContact: <sip:{user}@[local_ip]:[local_port]>\nMax-Forwards: 70\nExpires: 60\n{auth}{content}]]></send>\n"
+        "<send{retransmit}><![CDATA[\n{method} {uri} SIP/2.0\nVia: SIP/2.0/UDP [local_ip]:[local_port];branch=z9hG4bK-[call_number]-{branch}\nFrom: <sip:{from}@[remote_ip]>;tag=[call_number]\nTo: <sip:{to}@[remote_ip]>{tag}\nCall-ID: [call_id]\nCSeq: {sequence} {method}\nContact: <sip:{user}@[local_ip]:[local_port]>\nMax-Forwards: 70\nExpires: 60\n{auth}{content}]]></send>\n"
     )
 }
 
@@ -150,13 +159,13 @@ pub fn scenario(
     password: &str,
 ) -> String {
     let method = if register { "REGISTER" } else { "INVITE" };
-    let mut steps = message(method, 1, user, password, false, !register);
+    let mut steps = message(method, 1, false, user, password, false, !register);
     steps += "<recv response=\"401\" auth=\"true\"/>\n";
     if !register {
-        steps += &message("ACK", 1, user, password, false, false);
+        steps += &message("ACK", 1, false, user, password, false, false);
     }
     if authenticate {
-        steps += &message(method, 2, user, password, true, !register);
+        steps += &message(method, 2, false, user, password, true, !register);
         if allowed {
             if !register {
                 steps += "<recv response=\"100\" optional=\"true\"/>\n<recv response=\"180\" optional=\"true\"/>\n";
@@ -165,14 +174,14 @@ pub fn scenario(
                 steps += "<recv response=\"200\"/>\n";
             } else {
                 steps += ANSWER;
-                steps += &message("ACK", 2, user, password, false, false);
+                steps += &message("ACK", 2, true, user, password, false, false);
                 steps += "<pause milliseconds=\"1000\"/>\n";
-                steps += &message("BYE", 3, user, password, false, false);
+                steps += &message("BYE", 3, true, user, password, false, false);
                 steps += "<recv response=\"200\"/>\n";
             }
         } else {
             steps += "<recv response=\"401\"/>\n";
-            steps += &message("ACK", 2, user, password, false, false);
+            steps += &message("ACK", 2, false, user, password, false, false);
         }
     }
     format!(
