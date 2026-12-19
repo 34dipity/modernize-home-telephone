@@ -4,7 +4,7 @@ packages:
   - mutation
 overrides:
   typed-rest-client>qs: 6.17.1
-  '@stryker-mutator/core>minimatch': 11.0.10
+  '@stryker-mutator/core>minimatch': 11.0.13
 packageExtensions:
   '@stryker-mutator/core@10.1.1':
     dependencies:
