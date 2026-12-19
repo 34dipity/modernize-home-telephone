@@ -1,7 +1,7 @@
 use anyhow::{Context, anyhow};
 use xtask::{
     diagnosis::verdict,
-    manager::{Image, Release, doctor},
+    manager::{Image, RUSTERISK_RELEASE_SCHEMA, Release, doctor},
 };
 
 const PARTS: [&str; 4] = ["images", "service", "containers", "phone listener"];
@@ -25,8 +25,7 @@ fn diagnostics_fail_and_name_each_unusable_part() {
     }
 }
 
-#[test]
-fn the_doctor_command_reads_the_installed_phone_listener() {
+fn diagnose(mode: &str, schema: u32, bind: Option<&str>) -> String {
     let root = tempfile::tempdir().unwrap();
     let directory = root.path().canonicalize().unwrap().join("installation");
     let config = directory.join("config");
@@ -34,7 +33,7 @@ fn the_doctor_command_reads_the_installed_phone_listener() {
     std::fs::write(
         config.join("homephone.toml"),
         format!(
-            "instance_id = '{}'\nlisten = '127.0.0.1:1'\ndata_dir = '{}'\n",
+            "mode = '{mode}'\ninstance_id = '{}'\nlisten = '127.0.0.1:1'\ndata_dir = '{}'\n",
             uuid::Uuid::new_v4(),
             directory.join("data").display()
         ),
@@ -51,7 +50,7 @@ fn the_doctor_command_reads_the_installed_phone_listener() {
     };
     // The other architecture ends the image check before it starts a container engine.
     let release = Release {
-        schema: 1,
+        schema,
         source: "a".repeat(64),
         architecture: "amd64".into(),
         app: image("app:pinned"),
@@ -62,24 +61,43 @@ fn the_doctor_command_reads_the_installed_phone_listener() {
         serde_json::to_vec(&release).unwrap(),
     )
     .unwrap();
-    let listener = |bind: &str| {
+    if let Some(bind) = bind {
         std::fs::write(
             config.join("rusterisk/pjsip.conf"),
             format!("[udp]\ntype=transport\nprotocol=udp\nbind={bind}\n"),
         )
         .unwrap();
-        doctor(&directory).unwrap_err().to_string()
-    };
-    let error = listener("0.0.0.0:5060");
+    }
+    doctor(&directory).unwrap_err().to_string()
+}
+
+#[test]
+fn the_doctor_command_reads_the_installed_phone_listener() {
+    let error = diagnose("production", RUSTERISK_RELEASE_SCHEMA, Some("0.0.0.0:5060"));
     assert!(
         error.contains("phone listener: phones can't use bind=0.0.0.0:5060"),
         "{error}"
     );
-    let error = listener("192.0.2.10:5060");
+    let error = diagnose(
+        "production",
+        RUSTERISK_RELEASE_SCHEMA,
+        Some("192.0.2.10:5060"),
+    );
     assert!(!error.contains("phone listener"), "{error}");
-    std::fs::remove_file(config.join("rusterisk/pjsip.conf")).unwrap();
-    let error = doctor(&directory).unwrap_err().to_string();
+    let error = diagnose("production", RUSTERISK_RELEASE_SCHEMA, None);
     assert!(error.contains("phone listener: read"), "{error}");
+}
+
+#[test]
+fn only_a_lab_accepts_a_listener_on_its_own_computer() {
+    let local = Some("127.0.0.1:5060");
+    let error = diagnose("production", RUSTERISK_RELEASE_SCHEMA, local);
+    assert!(
+        error.contains("phone listener: phones can't use bind=127.0.0.1:5060"),
+        "{error}"
+    );
+    let error = diagnose("lab", RUSTERISK_RELEASE_SCHEMA, local);
+    assert!(!error.contains("phone listener"), "{error}");
 }
 
 #[test]
