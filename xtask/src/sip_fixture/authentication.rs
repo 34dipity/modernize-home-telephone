@@ -142,7 +142,7 @@ fn message(
     )
 }
 
-fn scenario(
+pub fn scenario(
     user: &str,
     register: bool,
     allowed: bool,

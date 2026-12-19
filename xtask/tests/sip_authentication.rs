@@ -1,5 +1,22 @@
 use serde_json::json;
-use xtask::sip_fixture::{check_channel, check_client_report};
+use xtask::sip_fixture::{check_channel, check_client_report, scenario};
+
+#[test]
+fn a_call_sends_its_later_requests_to_the_received_contact() {
+    let call = scenario("fxo", false, true, true, "password");
+    let (dialed, answered) = call.split_once("<recv response=\"200\"").unwrap();
+    assert!(!dialed.contains("[$target]"));
+    let redirect = answered
+        .find("<setdest host=\"[$host]\" port=\"[$port]\" protocol=\"udp\"/>")
+        .unwrap();
+    for method in ["ACK", "BYE"] {
+        let request = answered
+            .find(&format!("{method} [$target] SIP/2.0"))
+            .unwrap();
+        assert!(redirect < request, "{method}");
+    }
+    assert!(!answered.contains("[remote_port] SIP/2.0"));
+}
 
 #[test]
 fn gateway_observations_require_the_authenticated_endpoint_context_and_original_number() {

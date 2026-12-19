@@ -1,5 +1,5 @@
 mod authentication;
-pub use authentication::{check_channel, run as authenticate_gateway};
+pub use authentication::{check_channel, run as authenticate_gateway, scenario};
 
 const IMAGE_ID_LENGTH: usize = 71;
 const IMAGE_ID_PREFIX_LENGTH: usize = 7;
