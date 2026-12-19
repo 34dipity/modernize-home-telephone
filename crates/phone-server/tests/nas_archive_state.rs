@@ -57,6 +57,65 @@ async fn one_changed_local_copy_does_not_keep_other_archived_copies() {
     }
 }
 
+#[cfg(feature = "plugin-nas")]
+#[tokio::test]
+async fn local_copies_are_released_from_a_readable_or_missing_folder() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = Store::open(&directory.path().join("phone.sqlite"))
+        .await
+        .unwrap();
+    let config = phone_server::config::Config {
+        data_dir: directory.path().into(),
+        ..Default::default()
+    };
+    let ari = phone_server::gateway::Ari::new(config.ari.clone(), "synthetic".into()).unwrap();
+    let processor = phone_server::postcall::Processor::new(config, ari, store, None).unwrap();
+    processor.release_archived().await.unwrap();
+    tokio::fs::write(directory.path().join("recordings"), [])
+        .await
+        .unwrap();
+    assert!(processor.release_archived().await.is_err());
+}
+
+#[cfg(feature = "plugin-nas")]
+#[tokio::test]
+async fn a_recording_without_archive_credentials_reports_one_failure_and_stays_queued() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = Store::open(&directory.path().join("phone.sqlite"))
+        .await
+        .unwrap();
+    let call = finished(&store).await;
+    let mut config: phone_server::config::Config = toml::from_str("[recording]\nenabled=true\ngateway_spool_dir='/tmp/spool'\n[recording.nas]\narchive_id='36b82de3-b456-44b3-bd31-d7c2fe71f460'\nserver='nas.invalid'\nshare='home'\ndirectory='telephone'\nusername_env='NAS_USERNAME'\npassword_env='NAS_PASSWORD'\n").unwrap();
+    config.data_dir = directory.path().into();
+    let ari = phone_server::gateway::Ari::new(config.ari.clone(), "synthetic".into()).unwrap();
+    let processor =
+        phone_server::postcall::Processor::new(config, ari, store.clone(), None).unwrap();
+    let stop = tokio_util::sync::CancellationToken::new();
+    let running = tokio::spawn(processor.run(stop.clone()));
+    let reported = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while store
+            .get(call.id)
+            .await
+            .unwrap()
+            .is_some_and(|call| call.last_error.is_none())
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    stop.cancel();
+    running.await.unwrap();
+    assert!(reported.is_ok(), "the archive never reported its failure");
+    let kept = store.get(call.id).await.unwrap().unwrap();
+    assert_eq!(kept.last_error.as_deref(), Some("nas_archive_unavailable"));
+    let queued = store.archive_tasks(u64::from(u32::MAX) * 2).await.unwrap();
+    assert!(
+        queued
+            .iter()
+            .any(|task| task.id == call.id && task.attempts == 1)
+    );
+}
+
 fn identity() -> ArchivedRecording {
     ArchivedRecording {
         bytes: 64,
