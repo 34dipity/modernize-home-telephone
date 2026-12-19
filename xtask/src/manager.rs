@@ -1045,7 +1045,7 @@ pub fn doctor(directory: &Path) -> anyhow::Result<()> {
     let images = verify_images(&installation.release);
     let service = installation.health();
     let containers = containers_present(&installation);
-    let listener = phone_listener(&installation.directory);
+    let listener = phone_listener(&installation);
     println!(
         "{}",
         serde_json::to_string_pretty(
@@ -1059,9 +1059,12 @@ pub fn doctor(directory: &Path) -> anyhow::Result<()> {
         ("phone listener", listener),
     ])
 }
-fn phone_listener(directory: &Path) -> anyhow::Result<()> {
+fn phone_listener(installation: &Installation) -> anyhow::Result<()> {
+    if installation.release.schema != RUSTERISK_RELEASE_SCHEMA {
+        return Ok(());
+    }
     let read = |name| {
-        let path = directory.join(name);
+        let path = installation.directory.join(name);
         std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))
     };
     let lab = crate::rusterisk::is_lab(&toml::from_str(&read("config/homephone.toml")?)?)?;
