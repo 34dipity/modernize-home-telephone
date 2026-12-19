@@ -101,6 +101,12 @@ fn only_a_lab_accepts_a_listener_on_its_own_computer() {
 }
 
 #[test]
+fn an_asterisk_release_needs_no_rusterisk_listener() {
+    let error = diagnose("production", 1, None);
+    assert!(!error.contains("phone listener"), "{error}");
+}
+
+#[test]
 fn diagnostics_report_every_unusable_part_at_once() {
     let error = verdict(PARTS.map(|part| (part, Err(anyhow!("missing"))))).unwrap_err();
     for part in PARTS {
