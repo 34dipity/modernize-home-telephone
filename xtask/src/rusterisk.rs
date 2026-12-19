@@ -10,13 +10,18 @@ use std::{
 
 const SIP_PORT: u16 = 5060;
 
+fn names_one_host(address: IpAddr) -> bool {
+    let address = address.to_canonical();
+    !address.is_unspecified()
+        && !address.is_multicast()
+        && address != IpAddr::V4(Ipv4Addr::BROADCAST)
+}
+
 pub fn render(config: &Configuration<'_>) -> anyhow::Result<BTreeMap<String, String>> {
     crate::asterisk::validate_credentials(config)?;
     ensure!(
-        !config.address.is_unspecified()
-            && !config.address.is_multicast()
-            && config.address != IpAddr::V4(Ipv4Addr::BROADCAST)
-            && (config.lab || !config.address.is_loopback()),
+        names_one_host(config.address)
+            && (config.lab || !config.address.to_canonical().is_loopback()),
         "the gateway needs an address that phones can reach"
     );
     let listen = if config.lab {
