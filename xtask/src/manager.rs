@@ -1045,17 +1045,26 @@ pub fn doctor(directory: &Path) -> anyhow::Result<()> {
     let images = verify_images(&installation.release);
     let service = installation.health();
     let containers = containers_present(&installation);
+    let listener = phone_listener(&installation.directory);
     println!(
         "{}",
         serde_json::to_string_pretty(
-            &serde_json::json!({"instance_id":installation.id,"healthy":service.is_ok(),"images_verified":images.is_ok(),"containers_present":containers.is_ok(),"interrupted_update":journal_path(&installation.directory)?.exists(),"hardware_acceptance":"pending"})
+            &serde_json::json!({"instance_id":installation.id,"healthy":service.is_ok(),"images_verified":images.is_ok(),"containers_present":containers.is_ok(),"phone_listener_usable":listener.is_ok(),"interrupted_update":journal_path(&installation.directory)?.exists(),"hardware_acceptance":"pending"})
         )?
     );
     crate::diagnosis::verdict([
         ("images", images),
         ("service", service),
         ("containers", containers),
+        ("phone listener", listener),
     ])
+}
+fn phone_listener(directory: &Path) -> anyhow::Result<()> {
+    let settings = directory.join("config/rusterisk/pjsip.conf");
+    crate::rusterisk::check_phone_listener(
+        &std::fs::read_to_string(&settings)
+            .with_context(|| format!("read {}", settings.display()))?,
+    )
 }
 fn containers_present(installation: &Installation) -> anyhow::Result<()> {
     let (app, gateway) = installation.names();
