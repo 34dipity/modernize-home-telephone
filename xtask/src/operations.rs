@@ -279,6 +279,23 @@ pub fn start_gateway(
     name: &str,
     release_schema: u32,
 ) -> anyhow::Result<()> {
+    start_gateway_on(
+        &["--network", "host"],
+        directory,
+        image,
+        name,
+        release_schema,
+    )
+}
+
+/// Starts the gateway of an installation on the network that the given container options select.
+pub fn start_gateway_on(
+    network: &[&str],
+    directory: &Path,
+    image: &str,
+    name: &str,
+    release_schema: u32,
+) -> anyhow::Result<()> {
     let directory = directory.canonicalize()?;
     let mounts: &[(&str, &str, bool)] = match release_schema {
         crate::manager::RUSTERISK_RELEASE_SCHEMA => {
@@ -325,8 +342,6 @@ pub fn start_gateway(
         &format!("homephone.instance={id}"),
         "--restart",
         "unless-stopped",
-        "--network",
-        "host",
         "--user",
         &user,
         "--read-only",
@@ -343,6 +358,7 @@ pub fn start_gateway(
         "--tmpfs",
         "/tmp:rw,noexec,nosuid,size=32m",
     ]);
+    command.args(network);
     command.args(crate::container::selected()?.run_options());
     for &(source, target, readonly) in mounts {
         let suffix = if readonly { ",readonly" } else { "" };
