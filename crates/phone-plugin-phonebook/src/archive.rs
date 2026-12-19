@@ -6,6 +6,7 @@ use phone_core::directory::{
 use std::io::{BufRead, Read};
 
 const FORMAT_LINE: &[u8] = b"public-phonebook-directory\t1";
+const INPUT_BUFFER_BYTES: usize = 65_536;
 const MAX_CONTACTS: u64 = 5_000_000;
 const MAX_CATEGORIES: usize = 255;
 const MAX_NAMES_PER_NUMBER: usize = 4096;
@@ -57,7 +58,7 @@ pub(crate) fn read(compressed: &[u8], snapshot: &str, limits: Limits) -> anyhow:
         label: String,
     }
     let mut reader = std::io::BufReader::new(Bounded {
-        inner: brotli_decompressor::Decompressor::new(compressed, 64 << 10),
+        inner: brotli_decompressor::Decompressor::new(compressed, INPUT_BUFFER_BYTES),
         remaining: limits.decoded_bytes,
     });
     let mut line = Vec::new();
