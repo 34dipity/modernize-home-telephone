@@ -48,7 +48,15 @@ fn the_production_gateway_listens_on_the_address_it_gives_to_phones() {
             "{transport}"
         );
     }
-    for address in ["0.0.0.0", "::", "224.0.0.1"] {
+    for address in [
+        "0.0.0.0",
+        "::",
+        "224.0.0.1",
+        "ff02::1",
+        "127.0.0.1",
+        "::1",
+        "255.255.255.255",
+    ] {
         assert!(sip(address).is_err(), "{address}");
     }
 }

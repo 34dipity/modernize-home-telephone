@@ -784,7 +784,7 @@ source = "xtask/tests/asterisk.rs"
 test = "the_production_gateway_listens_on_the_address_it_gives_to_phones"
 invariant = "An answered call stays connected because the gateway advertises an address that the telephone adapter can reach."
 previous_gap = "The authentication fixture replaced the wildcard listener with loopback, so no check used the generated production listener."
-enforcement = "Rendering checks require the configured IPv4 or IPv6 address in the production listener and refuse wildcard and multicast addresses."
+enforcement = "Rendering checks require the configured IPv4 or IPv6 address in the production listener and refuse wildcard, multicast, broadcast, and loopback addresses."
 
 [[cases]]
 source = "xtask/tests/manager.rs"

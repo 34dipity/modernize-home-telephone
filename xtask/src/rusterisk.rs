@@ -13,7 +13,10 @@ const SIP_PORT: u16 = 5060;
 pub fn render(config: &Configuration<'_>) -> anyhow::Result<BTreeMap<String, String>> {
     crate::asterisk::validate_credentials(config)?;
     ensure!(
-        !config.address.is_unspecified() && !config.address.is_multicast(),
+        !config.address.is_unspecified()
+            && !config.address.is_multicast()
+            && config.address != IpAddr::V4(Ipv4Addr::BROADCAST)
+            && (config.lab || !config.address.is_loopback()),
         "the gateway needs an address that phones can reach"
     );
     let listen = if config.lab {
