@@ -429,6 +429,26 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn every_operation_reports_an_unreachable_server() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("audio.wav");
+        let readback = directory.path().join("readback.wav");
+        tokio::fs::write(&source, b"audio").await.unwrap();
+        tokio::fs::write(&readback, b"audio").await.unwrap();
+        let identity = identify(&source, 5).await.unwrap();
+        let destination = destination("telephone/recordings");
+        let id = Uuid::nil();
+        for outcome in [
+            destination.ensure_directory().await,
+            destination.fetch(id, &readback, &identity).await,
+            destination.publish(id, &source, &readback, &identity).await,
+            destination.delete(id).await,
+        ] {
+            assert!(matches!(outcome, Err(Failure::Unavailable)), "{outcome:?}");
+        }
+    }
+
     #[test]
     fn usernames_preserve_spaces_and_domain_separators_within_the_byte_limit() {
         for value in [
