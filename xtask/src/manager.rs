@@ -1067,7 +1067,9 @@ fn phone_listener(installation: &Installation) -> anyhow::Result<()> {
         let path = installation.directory.join(name);
         std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))
     };
-    let lab = crate::rusterisk::is_lab(&toml::from_str(&read("config/homephone.toml")?)?)?;
+    let config: toml::Value = toml::from_str(&read("config/homephone.toml")?)?;
+    // The app runs as a lab when the configuration names no mode.
+    let lab = config.get("mode").is_none() || crate::rusterisk::is_lab(&config)?;
     crate::rusterisk::check_phone_listener(&read("config/rusterisk/pjsip.conf")?, lab)
 }
 fn containers_present(installation: &Installation) -> anyhow::Result<()> {
