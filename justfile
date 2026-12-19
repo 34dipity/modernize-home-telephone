@@ -36,8 +36,11 @@ miri:
 fuzz:
     mise x -- cargo xtask verify fuzz
 
-mutants:
+mutants: && plugin-mutants
     mise x -- cargo xtask verify mutants
+
+plugin-mutants:
+    mise x -- cargo xtask verify plugin-mutants
 
 web-mutants:
     mise x -- cargo xtask verify web-mutants

@@ -1,5 +1,5 @@
 use serde_json::json;
-use xtask::assurance::{check_ghost_erasure, check_kani};
+use xtask::assurance::{check_ghost_erasure, check_kani, check_mutants};
 #[test]
 fn public_parsers_reject_lengths_outside_the_finite_scanner_proof_domain() {
     let artifact = std::fs::read_to_string("../crates/phone-core/src/artifact.rs").unwrap();
@@ -95,6 +95,74 @@ fn proof_gate_refuses_empty_missing_duplicate_failed_or_unreachable_claims() {
         .pop();
     assert!(check_kani(&vacuous, &["proofs::contract".into()]).is_err());
 }
+#[test]
+fn the_hosted_run_executes_every_release_check_before_the_evidence_gate() {
+    let commands = std::fs::read_to_string("../justfile").unwrap();
+    let required: Vec<_> = commands
+        .lines()
+        .find_map(|line| line.strip_prefix("release-check: "))
+        .unwrap()
+        .split(' ')
+        .collect();
+    let workflow = std::fs::read_to_string("../.github/workflows/software-assurance.yml").unwrap();
+    let executed: Vec<_> = workflow
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("run: mise x -- just "))
+        .collect();
+    for command in &required {
+        assert_eq!(
+            executed.iter().filter(|name| *name == command).count(),
+            1,
+            "{command}"
+        );
+    }
+    assert!(
+        commands
+            .lines()
+            .any(|line| line == "mutants: && plugin-mutants")
+    );
+    assert_eq!(required.last(), Some(&"evidence"));
+    assert_eq!(executed.last(), Some(&"evidence"));
+}
+
+#[test]
+fn mutation_gate_refuses_survivors_timeouts_gaps_and_unchallenged_sources() {
+    let caught = |file: &str| json!({"scenario":{"Mutant":{"file":file}},"summary":"CaughtMutant"});
+    let valid = json!({
+        "total_mutants":3,"caught":2,"missed":0,"timeout":0,"unviable":1,
+        "outcomes":[
+            {"scenario":"Baseline","summary":"Success"},
+            caught("crates/a/src/lib.rs"),
+            caught("crates/b/src/lib.rs"),
+            {"scenario":{"Mutant":{"file":"crates/c/src/lib.rs"}},"summary":"Unviable"},
+        ],
+    });
+    check_mutants(&valid, &["crates/a/", "crates/b/"]).unwrap();
+    for sources in [&["crates/c/"][..], &["crates/a/", "crates/d/"], &[]] {
+        assert!(check_mutants(&valid, sources).is_err(), "{sources:?}");
+    }
+    for (name, value) in [
+        ("missed", json!(1)),
+        ("timeout", json!(1)),
+        ("missed", json!(null)),
+        ("timeout", json!(null)),
+        ("caught", json!(0)),
+        ("unviable", json!(0)),
+        ("unviable", json!(null)),
+        ("total_mutants", json!(4)),
+        ("total_mutants", json!(0)),
+        ("outcomes", json!(null)),
+    ] {
+        let mut changed = valid.clone();
+        changed[name] = value;
+        assert!(
+            check_mutants(&changed, &["crates/a/"]).is_err(),
+            "{name}: {}",
+            changed[name]
+        );
+    }
+}
+
 #[test]
 fn observation_parameters_cannot_affect_production_or_change_the_public_wrapper() {
     let source = std::fs::read_to_string("../crates/phone-core/src/artifact.rs").unwrap();
