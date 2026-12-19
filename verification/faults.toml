@@ -787,6 +787,13 @@ previous_gap = "The authentication fixture replaced the wildcard listener with l
 enforcement = "Rendering checks require the configured IPv4 or IPv6 address in the production listener and refuse wildcard, multicast, broadcast, and loopback addresses."
 
 [[cases]]
+source = "xtask/tests/asterisk.rs"
+test = "an_installed_phone_listener_needs_an_address_that_phones_can_use"
+invariant = "The diagnostics never report an installation as usable when its gateway gives phones an unusable address."
+previous_gap = "An update keeps the installed listener, and the diagnostics checked only running components."
+enforcement = "The doctor command reads the installed phone listener and fails for a wildcard, multicast, broadcast, missing, or malformed address, and the call fixture compares the Contact in each answer with the gateway address."
+
+[[cases]]
 source = "xtask/tests/manager.rs"
 test = "boot_units_retry_until_the_gateway_address_is_ready"
 invariant = "The telephone service starts after a power loss even when the gateway address appears late."
