@@ -77,9 +77,21 @@ fn an_installed_phone_listener_needs_an_address_that_phones_can_use() {
         "bind = 192.0.2.10 ; the Ethernet address",
         "bind=[2001:db8::10]:5060",
         "bind=2001:db8::10",
-        "bind=127.0.0.1:5060",
     ] {
-        xtask::rusterisk::check_phone_listener(&installed(bind)).unwrap();
+        for lab in [false, true] {
+            xtask::rusterisk::check_phone_listener(&installed(bind), lab).unwrap();
+        }
+    }
+    for bind in [
+        "bind=127.0.0.1:5060",
+        "bind=[::1]:5060",
+        "bind=[::ffff:127.0.0.1]:5060",
+    ] {
+        xtask::rusterisk::check_phone_listener(&installed(bind), true).unwrap();
+        assert!(
+            xtask::rusterisk::check_phone_listener(&installed(bind), false).is_err(),
+            "{bind}"
+        );
     }
     for bind in [
         "bind=0.0.0.0:5060",
@@ -92,15 +104,15 @@ fn an_installed_phone_listener_needs_an_address_that_phones_can_use() {
         "bind=gateway",
         "",
     ] {
-        let error = xtask::rusterisk::check_phone_listener(&installed(bind)).unwrap_err();
+        let error = xtask::rusterisk::check_phone_listener(&installed(bind), true).unwrap_err();
         assert!(
             format!("{error:#}").contains("config/rusterisk/pjsip.conf"),
             "{bind}: {error:#}"
         );
     }
-    assert!(xtask::rusterisk::check_phone_listener("").is_err());
+    assert!(xtask::rusterisk::check_phone_listener("", true).is_err());
     let duplicate = installed("bind=192.0.2.10:5060").repeat(2);
-    assert!(xtask::rusterisk::check_phone_listener(&duplicate).is_err());
+    assert!(xtask::rusterisk::check_phone_listener(&duplicate, true).is_err());
 }
 
 #[test]

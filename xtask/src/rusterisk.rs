@@ -10,9 +10,10 @@ use std::{
 
 const SIP_PORT: u16 = 5060;
 
-fn names_one_host(address: IpAddr) -> bool {
+fn phones_reach(address: IpAddr, lab: bool) -> bool {
     let address = address.to_canonical();
-    !address.is_unspecified()
+    (lab || !address.is_loopback())
+        && !address.is_unspecified()
         && !address.is_multicast()
         && address != IpAddr::V4(Ipv4Addr::BROADCAST)
 }
@@ -20,8 +21,7 @@ fn names_one_host(address: IpAddr) -> bool {
 pub fn render(config: &Configuration<'_>) -> anyhow::Result<BTreeMap<String, String>> {
     crate::asterisk::validate_credentials(config)?;
     ensure!(
-        names_one_host(config.address)
-            && (config.lab || !config.address.to_canonical().is_loopback()),
+        phones_reach(config.address, config.lab),
         "the gateway needs an address that phones can reach"
     );
     let listen = if config.lab {
@@ -81,7 +81,7 @@ pub fn render(config: &Configuration<'_>) -> anyhow::Result<BTreeMap<String, Str
 }
 
 /// Rejects an installed phone listener whose address phones can't use.
-pub fn check_phone_listener(sip: &str) -> anyhow::Result<()> {
+pub fn check_phone_listener(sip: &str, lab: bool) -> anyhow::Result<()> {
     let mut sections: Vec<BTreeMap<&str, &str>> = Vec::new();
     for line in sip.lines() {
         let line = line.split(';').next().unwrap_or_default().trim();
@@ -109,7 +109,7 @@ pub fn check_phone_listener(sip: &str) -> anyhow::Result<()> {
         .map(|address| address.ip())
         .or_else(|_| bind.parse::<IpAddr>())
         .ok()
-        .filter(|address| names_one_host(*address));
+        .filter(|address| phones_reach(*address, lab));
     ensure!(
         address.is_some(),
         "phones can't use bind={bind} in config/rusterisk/pjsip.conf, and the gateway ends each answered call after 32 seconds; set bind to the gateway's own address"
@@ -132,6 +132,14 @@ pub fn write(directory: &Path, files: &BTreeMap<String, String>) -> anyhow::Resu
         return finish_cleanup(result, fs::remove_dir_all(staging));
     }
     result
+}
+
+pub fn is_lab(installation: &toml::Value) -> anyhow::Result<bool> {
+    match installation.get("mode").and_then(toml::Value::as_str) {
+        Some("lab") => Ok(true),
+        Some("production") => Ok(false),
+        _ => anyhow::bail!("unknown telephone installation mode"),
+    }
 }
 
 pub fn prepare_existing(directory: &Path) -> anyhow::Result<()> {
@@ -161,11 +169,7 @@ pub fn prepare_existing(directory: &Path) -> anyhow::Result<()> {
         Err(error) => return Err(error.into()),
     }
     let boot: toml::Value = toml::from_str(&fs::read_to_string(directory.join("homephone.toml"))?)?;
-    let lab = match boot.get("mode").and_then(toml::Value::as_str) {
-        Some("lab") => true,
-        Some("production") => false,
-        _ => anyhow::bail!("unknown telephone installation mode"),
-    };
+    let lab = is_lab(&boot)?;
     let secrets = fs::read_to_string(directory.join("secrets.env"))?;
     let credential = |key: &str| -> anyhow::Result<&str> {
         let mut values = secrets

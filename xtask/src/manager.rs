@@ -1060,11 +1060,12 @@ pub fn doctor(directory: &Path) -> anyhow::Result<()> {
     ])
 }
 fn phone_listener(directory: &Path) -> anyhow::Result<()> {
-    let settings = directory.join("config/rusterisk/pjsip.conf");
-    crate::rusterisk::check_phone_listener(
-        &std::fs::read_to_string(&settings)
-            .with_context(|| format!("read {}", settings.display()))?,
-    )
+    let read = |name| {
+        let path = directory.join(name);
+        std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))
+    };
+    let lab = crate::rusterisk::is_lab(&toml::from_str(&read("config/homephone.toml")?)?)?;
+    crate::rusterisk::check_phone_listener(&read("config/rusterisk/pjsip.conf")?, lab)
 }
 fn containers_present(installation: &Installation) -> anyhow::Result<()> {
     let (app, gateway) = installation.names();
