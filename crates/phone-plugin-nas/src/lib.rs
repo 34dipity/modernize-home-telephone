@@ -357,6 +357,78 @@ async fn limited_output(reader: impl AsyncRead + Unpin) -> Result<Vec<u8>, Failu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn destination(directory: &str) -> Destination {
+        Destination::new(
+            "nas.invalid".into(),
+            "home".into(),
+            directory.into(),
+            445,
+            "recorder".into(),
+            "test".into(),
+            1024,
+        )
+        .unwrap()
+    }
+
+    async fn answer(script: &str) -> Result<(), Failure> {
+        let mut command = Command::new("/bin/sh");
+        command
+            .args(["-c", script])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        destination("calls").run(command).await
+    }
+
+    #[tokio::test]
+    async fn a_transfer_succeeds_when_the_client_reads_the_password_and_reports_no_failure() {
+        assert!(
+            answer("IFS= read -r password && test \"$password\" = test")
+                .await
+                .is_ok()
+        );
+        assert!(matches!(
+            answer("IFS= read -r password && test \"$password\" = other").await,
+            Err(Failure::Unavailable)
+        ));
+    }
+
+    #[tokio::test]
+    async fn each_server_answer_has_its_own_failure() {
+        for stream in [1, 2] {
+            for status in [0, 1] {
+                let report = |code: &str| {
+                    let script = format!("cat >/dev/null; echo {code} >&{stream}; exit {status}");
+                    async move { answer(&script).await }
+                };
+                for code in [
+                    "NT_STATUS_OBJECT_NAME_NOT_FOUND",
+                    "NT_STATUS_OBJECT_PATH_NOT_FOUND",
+                    "NT_STATUS_NO_SUCH_FILE",
+                ] {
+                    assert!(
+                        matches!(report(code).await, Err(Failure::Missing)),
+                        "{code} {stream} {status}"
+                    );
+                }
+                assert!(matches!(
+                    report("NT_STATUS_OBJECT_NAME_COLLISION").await,
+                    Err(Failure::Exists)
+                ));
+                assert!(matches!(
+                    report("NT_STATUS_DISK_FULL").await,
+                    Err(Failure::Capacity)
+                ));
+                assert!(matches!(
+                    report("NT_STATUS_LOGON_FAILURE").await,
+                    Err(Failure::Unavailable)
+                ));
+            }
+        }
+    }
+
     #[test]
     fn usernames_preserve_spaces_and_domain_separators_within_the_byte_limit() {
         for value in [
