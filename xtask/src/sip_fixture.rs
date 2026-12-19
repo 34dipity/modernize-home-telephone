@@ -1,7 +1,8 @@
 mod authentication;
 mod network;
 pub use authentication::{
-    check_channel, held_settings, run as authenticate_gateway, scenario, shipped_settings,
+    check_channel, check_connected, held_settings, run as authenticate_gateway, scenario,
+    shipped_settings,
 };
 
 const IMAGE_ID_LENGTH: usize = 71;

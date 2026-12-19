@@ -27,19 +27,44 @@ pub fn check_channel(
         channels.len() == 1,
         "expected exactly one authenticated SIP channel"
     );
-    let channel = &channels[0];
     ensure!(
-        channel["name"]
-            .as_str()
-            .and_then(|name| name.strip_prefix(&format!("PJSIP/{endpoint}-")))
-            .is_some_and(
-                |suffix| suffix.len() == 8 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
-            )
-            && channel["dialplan"]["context"] == context
-            && channel["caller"]["number"] == CALLER,
+        admitted(&channels[0], endpoint, context),
         "SIP authentication changed the endpoint, context, or caller number"
     );
     Ok(())
+}
+
+/// Accepts only a call from the telephone line that the handset answered.
+pub fn check_connected(value: &serde_json::Value) -> anyhow::Result<()> {
+    let channels = value.as_array().context("missing ARI channel inventory")?;
+    let count = |matches: &dyn Fn(&serde_json::Value) -> bool| {
+        channels
+            .iter()
+            .filter(|channel| channel["state"] == "Up" && matches(channel))
+            .count()
+    };
+    ensure!(
+        channels.len() == 2
+            && count(&|channel| admitted(channel, "fxo", "home-carrier")) == 1
+            && count(&|channel| names(channel, "handset")) == 1,
+        "the telephone line and the handset are not connected"
+    );
+    Ok(())
+}
+
+fn names(channel: &serde_json::Value, endpoint: &str) -> bool {
+    channel["name"]
+        .as_str()
+        .and_then(|name| name.strip_prefix(&format!("PJSIP/{endpoint}-")))
+        .is_some_and(|suffix| {
+            suffix.len() == 8 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+}
+
+fn admitted(channel: &serde_json::Value, endpoint: &str, context: &str) -> bool {
+    names(channel, endpoint)
+        && channel["dialplan"]["context"] == context
+        && channel["caller"]["number"] == CALLER
 }
 
 fn message(
