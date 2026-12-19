@@ -637,6 +637,13 @@ mod tests {
             .map(|arg| arg.to_str().unwrap().to_owned())
             .collect::<Vec<_>>();
         assert!(arguments.contains(&"--fsize=964096:964096".to_owned()));
+        let largest = Identity::parse(115_204_096, &"0".repeat(64)).unwrap();
+        assert_eq!(largest.bytes, MAX_ARCHIVED_BYTES);
+        assert!(
+            destination
+                .retrieval(Uuid::nil(), Path::new("/tmp/readback.wav"), &largest)
+                .is_ok()
+        );
         let oversized = Identity::parse(MAX_ARCHIVED_BYTES + 1, &"0".repeat(64)).unwrap();
         assert!(
             destination
