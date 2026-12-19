@@ -381,28 +381,48 @@ struct Receipt {
     report_sha256: String,
     artifacts: BTreeMap<String, String>,
 }
+#[cfg(test)]
+#[test]
+fn a_campaign_result_depends_on_the_cargo_settings_of_its_build() {
+    for check in [
+        Check::Proof,
+        Check::Miri,
+        Check::Fuzz,
+        Check::Mutants,
+        Check::PluginMutants,
+    ] {
+        assert!(binds(check, ".cargo/config.toml"), "{}", check.name());
+    }
+    for check in [Check::WebMutants, Check::ConsoleMutants] {
+        assert!(!binds(check, ".cargo/config.toml"), "{}", check.name());
+    }
+}
+
 fn binding(check: Check) -> anyhow::Result<BTreeMap<String, String>> {
     let files = crate::package::source_files(Path::new("."))?;
     Ok(files
         .into_iter()
-        .filter(|(name, _)| {
-            if let Some(directory) = check.node_directory() {
-                name.starts_with(&format!("{directory}/"))
-                    || name == recipe(check)
-                    || name.starts_with("xtask/")
-            } else {
-                name.starts_with("crates/phone-core/")
-                    || name == "Cargo.toml"
-                    || name == "Cargo.lock"
-                    || name == "verification/Dockerfile"
-                    || name.starts_with("xtask/")
-                    || name == "verification/contracts.toml"
-                    || (matches!(check, Check::Fuzz) && name.starts_with("fuzz/"))
-                    || (matches!(check, Check::PluginMutants)
-                        && PLUGIN_SOURCES.iter().any(|source| name.starts_with(source)))
-            }
-        })
+        .filter(|(name, _)| binds(check, name))
         .collect())
+}
+
+fn binds(check: Check, name: &str) -> bool {
+    if let Some(directory) = check.node_directory() {
+        name.starts_with(&format!("{directory}/"))
+            || name == recipe(check)
+            || name.starts_with("xtask/")
+    } else {
+        name.starts_with("crates/phone-core/")
+            || name == "Cargo.toml"
+            || name == "Cargo.lock"
+            || name.starts_with(".cargo/")
+            || name == "verification/Dockerfile"
+            || name.starts_with("xtask/")
+            || name == "verification/contracts.toml"
+            || (matches!(check, Check::Fuzz) && name.starts_with("fuzz/"))
+            || (matches!(check, Check::PluginMutants)
+                && PLUGIN_SOURCES.iter().any(|source| name.starts_with(source)))
+    }
 }
 fn run_logged(command: &mut Command, path: &Path) -> anyhow::Result<std::process::ExitStatus> {
     let result = command.output()?;
