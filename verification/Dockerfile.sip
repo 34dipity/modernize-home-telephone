@@ -7,6 +7,6 @@ ADD --checksum=sha256:103364925efc4e4cdb5129cbc10cb12543969ec9993a0765cdb71f735d
 ADD --checksum=sha256:28b8b9983b5e21144dc1a7dd37cb3528de1cebb7e020d9c0a544cafcdaf5d170 https://deb.debian.org/debian/pool/main/g/gsl/libgsl28_2.8+dfsg-5_arm64.deb /tmp/debs/libgsl28_2.8+dfsg-5_arm64.deb
 ADD --checksum=sha256:1444270448db8119b5cb0086305e717b8a5e5e0ff0be376c5acba2685127c4e6 https://deb.debian.org/debian/pool/main/w/wolfssl/libwolfssl42t64_5.7.2-0.1+deb13u2_arm64.deb /tmp/debs/libwolfssl42t64_5.7.2-0.1+deb13u2_arm64.deb
 ADD --checksum=sha256:1ac131653be353a2949ee0e2e00472a7b9e561270067fe859f59842eb63f4b0e https://deb.debian.org/debian/pool/main/s/sip-tester/sip-tester_3.7.3-2_arm64.deb /tmp/debs/sip-tester_3.7.3-2_arm64.deb
-RUN apt-get update && apt-get install -y --no-install-recommends /tmp/debs/*.deb && rm -rf /var/lib/apt/lists/* /tmp/debs
+RUN apt-get update && apt-get install -y --no-install-recommends curl /tmp/debs/*.deb && rm -rf /var/lib/apt/lists/* /tmp/debs
 USER 10001:10001
 ENTRYPOINT ["/usr/bin/sipp"]

@@ -1,4 +1,5 @@
 mod authentication;
+mod network;
 pub use authentication::{
     check_channel, held_settings, run as authenticate_gateway, scenario, shipped_settings,
 };

@@ -836,7 +836,7 @@ previous_gap = "The browser campaign started the gateway by a mutable tag."
 enforcement = "The manager checks the release fingerprint and returns the immutable ID from the same inspection, rejecting a changed layer or a mutable ID."
 
 [[cases]]
-source = "xtask/src/sip_fixture/authentication.rs"
+source = "xtask/src/sip_fixture/network.rs"
 test = "fixture_cleanup_reports_removal_failure_and_confirms_success_once"
 invariant = "A successful authentication campaign has removed its temporary containers."
 previous_gap = "A destructor only logged removal failures, allowing the fixture to report success."
