@@ -383,6 +383,41 @@ async fn origins_must_be_https_or_loopback_fixtures_and_refuse_redirects() {
 }
 
 #[tokio::test]
+async fn a_refused_row_is_named_by_its_position() {
+    let data = tempfile::tempdir().unwrap();
+    for (position, rows) in [
+        (1, ["3\t25208\t病院\t住所\t077-551-1234\t\t0\t0\t", ROWS[2]]),
+        (2, [ROWS[2], "3\t25208\t病院\t住所\t077-551-1234\t\t0\t0\t"]),
+    ] {
+        let fixture = serve(FIRST, &decoded(FIRST, 2, &rows)).await;
+        let error = client(&fixture.origin).run(data.path()).await.unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!("directory row {position} names an unknown category")
+        );
+    }
+}
+
+#[test]
+fn a_blocked_partial_index_is_reported_by_its_own_cause() {
+    for name in ["partial", "partial-journal"] {
+        let data = tempfile::tempdir().unwrap();
+        let blocked = data.path().join(format!("{INDEX_FILE}.{name}"));
+        std::fs::create_dir(&blocked).unwrap();
+        let expected = std::fs::remove_file(&blocked).unwrap_err().kind();
+        let error = install(data.path(), FIRST, SECOND, 0, &[]).unwrap_err();
+        assert_eq!(
+            error
+                .downcast_ref::<std::io::Error>()
+                .map(std::io::Error::kind),
+            Some(expected),
+            "{name}: {error:#}"
+        );
+        assert!(!data.path().join(INDEX_FILE).exists());
+    }
+}
+
+#[tokio::test]
 async fn a_changed_archive_replaces_an_index_with_the_same_snapshot() {
     let data = tempfile::tempdir().unwrap();
     let fixture = serve(FIRST, &decoded(FIRST, 1, &ROWS[2..3])).await;
