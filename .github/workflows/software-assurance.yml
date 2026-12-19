@@ -39,6 +39,8 @@ jobs:
         run: mise x -- just fuzz
       - name: Verify Rust mutation testing
         run: mise x -- just mutants
+      - name: Verify plugin mutation testing
+        run: mise x -- just plugin-mutants
       - name: Preserve native reports for source-bound aggregation
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -78,6 +80,15 @@ jobs:
         run: mise x -- just deployment
       - name: Verify TypeScript mutation testing
         run: mise x -- just web-mutants
+      - name: Verify console mutation testing
+        run: mise x -- just console-mutants
+      - name: Build the console and install its browser
+        run: |
+          mise x -- pnpm --dir console install --frozen-lockfile --ignore-scripts
+          mise x -- pnpm --dir console build
+          mise x -- pnpm --dir console exec playwright install --with-deps chromium
+      - name: Verify the console in a browser
+        run: mise x -- just console-browser
       - name: Collect native reports from the same candidate
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

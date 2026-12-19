@@ -96,6 +96,32 @@ fn proof_gate_refuses_empty_missing_duplicate_failed_or_unreachable_claims() {
     assert!(check_kani(&vacuous, &["proofs::contract".into()]).is_err());
 }
 #[test]
+fn the_hosted_run_executes_every_release_check_before_the_evidence_gate() {
+    let commands = std::fs::read_to_string("../justfile").unwrap();
+    let required: Vec<_> = commands
+        .lines()
+        .find_map(|line| line.strip_prefix("release-check: "))
+        .unwrap()
+        .split(' ')
+        .collect();
+    let workflow = std::fs::read_to_string("../.github/workflows/software-assurance.yml").unwrap();
+    let executed: Vec<_> = workflow
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("run: mise x -- just "))
+        .collect();
+    for command in &required {
+        assert_eq!(
+            executed.iter().filter(|name| *name == command).count(),
+            1,
+            "{command}"
+        );
+    }
+    assert!(required.contains(&"plugin-mutants"));
+    assert_eq!(required.last(), Some(&"evidence"));
+    assert_eq!(executed.last(), Some(&"evidence"));
+}
+
+#[test]
 fn mutation_gate_refuses_survivors_timeouts_gaps_and_unchallenged_sources() {
     let caught = |file: &str| json!({"scenario":{"Mutant":{"file":file}},"summary":"CaughtMutant"});
     let valid = json!({
