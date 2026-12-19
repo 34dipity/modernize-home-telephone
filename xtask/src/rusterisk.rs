@@ -81,7 +81,39 @@ pub fn render(config: &Configuration<'_>) -> anyhow::Result<BTreeMap<String, Str
 }
 
 /// Rejects an installed phone listener whose address phones can't use.
-pub fn check_phone_listener(_sip: &str) -> anyhow::Result<()> {
+pub fn check_phone_listener(sip: &str) -> anyhow::Result<()> {
+    let mut sections: Vec<BTreeMap<&str, &str>> = Vec::new();
+    for line in sip.lines() {
+        let line = line.split(';').next().unwrap_or_default().trim();
+        if line.starts_with('[') {
+            sections.push(BTreeMap::new());
+        } else if let (Some(section), Some((key, value))) =
+            (sections.last_mut(), line.split_once('='))
+        {
+            section.insert(key.trim(), value.trim());
+        }
+    }
+    let mut listeners = sections.iter().filter(|section| {
+        section.get("type") == Some(&"transport") && section.get("protocol") == Some(&"udp")
+    });
+    let listener = listeners
+        .next()
+        .context("config/rusterisk/pjsip.conf has no phone listener")?;
+    ensure!(
+        listeners.next().is_none(),
+        "config/rusterisk/pjsip.conf has more than one phone listener"
+    );
+    let bind = listener.get("bind").copied().unwrap_or_default();
+    let address = bind
+        .parse::<SocketAddr>()
+        .map(|address| address.ip())
+        .or_else(|_| bind.parse::<IpAddr>())
+        .ok()
+        .filter(|address| names_one_host(*address));
+    ensure!(
+        address.is_some(),
+        "phones can't use bind={bind} in config/rusterisk/pjsip.conf, and the gateway ends each answered call after 32 seconds; set bind to the gateway's own address"
+    );
     Ok(())
 }
 
