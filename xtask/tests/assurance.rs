@@ -116,7 +116,11 @@ fn the_hosted_run_executes_every_release_check_before_the_evidence_gate() {
             "{command}"
         );
     }
-    assert!(required.contains(&"plugin-mutants"));
+    assert!(
+        commands
+            .lines()
+            .any(|line| line == "mutants: && plugin-mutants")
+    );
     assert_eq!(required.last(), Some(&"evidence"));
     assert_eq!(executed.last(), Some(&"evidence"));
 }

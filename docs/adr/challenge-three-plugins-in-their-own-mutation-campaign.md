@@ -15,7 +15,7 @@ A survey changed each decision of the archive and phonebook plugins, and 25 of 1
 
 ## Decision
 
-Run `just plugin-mutants` for the archive, notification, and phonebook plugins at the release gate.
+Run `just plugin-mutants` for the archive, notification, and phonebook plugins after the core campaign at the release gate.
 Refuse a survivor, a timeout, and a campaign that skips a named plugin.
 Bind the receipt to the plugin sources.
 

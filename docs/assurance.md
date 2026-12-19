@@ -213,7 +213,7 @@ The container deadline is only a resource stop condition.
 
 `just mutants` selects every production Rust file in the core and excludes only the proof harness file.
 The gate requires every generated mutant to trigger a test failure or a compilation refusal, with both categories retained in the report.
-`just plugin-mutants` changes every decision of the archive, notification, and phonebook plugins and runs their native tests.
+`just mutants` then runs `just plugin-mutants`, which changes every decision of the archive, notification, and phonebook plugins and runs their native tests.
 Both Rust campaigns refuse a report that lacks a caught change in a named source.
 The tool leaves macro arguments unchanged, so an `ensure!` condition needs its own accepted and refused cases.
 The AI reception plugin and the telephone server have no mutation campaign.
