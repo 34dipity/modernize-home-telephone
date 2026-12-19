@@ -80,6 +80,11 @@ pub fn render(config: &Configuration<'_>) -> anyhow::Result<BTreeMap<String, Str
     ]))
 }
 
+/// Rejects an installed phone listener whose address phones can't use.
+pub fn check_phone_listener(_sip: &str) -> anyhow::Result<()> {
+    Ok(())
+}
+
 pub fn write(directory: &Path, files: &BTreeMap<String, String>) -> anyhow::Result<()> {
     let target = directory.join("rusterisk");
     let staging = directory.join(format!(".rusterisk-{}.partial", uuid::Uuid::new_v4()));

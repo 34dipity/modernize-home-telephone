@@ -66,6 +66,44 @@ fn the_production_gateway_listens_on_the_address_it_gives_to_phones() {
 }
 
 #[test]
+fn an_installed_phone_listener_needs_an_address_that_phones_can_use() {
+    let installed = |bind: &str| {
+        format!(
+            "[udp]\ntype=transport\nprotocol=udp\n{bind}\n[ws]\ntype=transport\nprotocol=ws\nbind=0.0.0.0\n"
+        )
+    };
+    for bind in [
+        "bind=192.0.2.10:5060",
+        "bind = 192.0.2.10 ; the Ethernet address",
+        "bind=[2001:db8::10]:5060",
+        "bind=2001:db8::10",
+        "bind=127.0.0.1:5060",
+    ] {
+        xtask::rusterisk::check_phone_listener(&installed(bind)).unwrap();
+    }
+    for bind in [
+        "bind=0.0.0.0:5060",
+        "bind=0.0.0.0",
+        "bind=[::]:5060",
+        "bind=::",
+        "bind=[::ffff:0.0.0.0]:5060",
+        "bind=224.0.0.1:5060",
+        "bind=255.255.255.255:5060",
+        "bind=gateway",
+        "",
+    ] {
+        let error = xtask::rusterisk::check_phone_listener(&installed(bind)).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("config/rusterisk/pjsip.conf"),
+            "{bind}: {error:#}"
+        );
+    }
+    assert!(xtask::rusterisk::check_phone_listener("").is_err());
+    let duplicate = installed("bind=192.0.2.10:5060").repeat(2);
+    assert!(xtask::rusterisk::check_phone_listener(&duplicate).is_err());
+}
+
+#[test]
 fn rendered_gateway_has_authenticated_ports_and_native_fallback() {
     let mut config = Configuration {
         address: "192.0.2.10".parse().unwrap(),
