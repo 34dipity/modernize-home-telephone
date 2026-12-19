@@ -1,5 +1,6 @@
 use anyhow::{Context, ensure};
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -189,24 +190,22 @@ pub fn scenario(
     )
 }
 
-pub fn run(directory: &Path, gateway: &crate::manager::Image) -> anyhow::Result<Vec<PathBuf>> {
-    let gateway_image = crate::manager::verified_image_id(gateway)?;
-    let directory = directory.join("gateway-authentication");
-    crate::operations::initialize(
-        &directory,
-        "127.0.0.1".parse()?,
-        "http://localhost:8787".into(),
-        true,
-    )?;
-    let config = crate::rusterisk::render(&crate::rusterisk::Configuration {
+/// The settings of an installation, with credentials that only the fixture uses.
+pub fn shipped_settings() -> anyhow::Result<BTreeMap<String, String>> {
+    crate::rusterisk::render(&crate::rusterisk::Configuration {
         address: PHONE_ADDRESS.parse()?,
         ari_password: ARI_PASSWORD,
         browser_password: PASSWORD,
         gateway_password: PASSWORD,
         lab: false,
-    })?;
-    for (name, body) in config {
-        let body = match name.as_str() {
+    })
+}
+
+/// Holds each call in the gateway, because the fixture runs without the telephone server.
+pub fn held_settings() -> anyhow::Result<BTreeMap<String, String>> {
+    let mut settings = shipped_settings()?;
+    for (name, body) in &mut settings {
+        *body = match name.as_str() {
             "pjsip.conf" => body
                 .replace(
                     &format!("bind={PHONE_ADDRESS}:5060"),
@@ -221,8 +220,22 @@ pub fn run(directory: &Path, gateway: &crate::manager::Image) -> anyhow::Result<
                     "Stasis(homephone,outbound,${EXTEN})",
                     "Answer()\n same => n,Wait(10)",
                 ),
-            _ => body,
+            _ => continue,
         };
+    }
+    Ok(settings)
+}
+
+pub fn run(directory: &Path, gateway: &crate::manager::Image) -> anyhow::Result<Vec<PathBuf>> {
+    let gateway_image = crate::manager::verified_image_id(gateway)?;
+    let directory = directory.join("gateway-authentication");
+    crate::operations::initialize(
+        &directory,
+        "127.0.0.1".parse()?,
+        "http://localhost:8787".into(),
+        true,
+    )?;
+    for (name, body) in held_settings()? {
         std::fs::write(directory.join("config/rusterisk").join(name), body)?;
     }
     let mut gateway = Container::new(format!(

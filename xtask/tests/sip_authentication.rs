@@ -1,5 +1,8 @@
 use serde_json::json;
-use xtask::sip_fixture::{check_channel, check_client_report, scenario};
+use std::collections::BTreeMap;
+use xtask::sip_fixture::{
+    check_channel, check_client_report, held_settings, scenario, shipped_settings,
+};
 
 #[test]
 fn a_call_sends_its_later_requests_to_the_received_contact() {
@@ -16,6 +19,30 @@ fn a_call_sends_its_later_requests_to_the_received_contact() {
         assert!(redirect < request, "{method}");
     }
     assert!(!answered.contains("[remote_port] SIP/2.0"));
+}
+
+#[test]
+fn the_call_fixture_changes_only_the_lines_that_need_the_telephone_server() {
+    let shipped = shipped_settings().unwrap();
+    let held = held_settings().unwrap();
+    assert!(shipped["pjsip.conf"].contains("bind=192.0.2.10:5060\n"));
+    assert_eq!(
+        shipped.keys().collect::<Vec<_>>(),
+        held.keys().collect::<Vec<_>>()
+    );
+    for (name, body) in &shipped {
+        if name != "extensions.conf" {
+            assert_eq!(&held[name], body, "{name}");
+        }
+    }
+    let dialplan = |settings: &BTreeMap<String, String>| {
+        settings["extensions.conf"]
+            .replace("Stasis(homephone,inbound)", "HELD")
+            .replace("Stasis(homephone,outbound,${EXTEN})", "HELD")
+            .replace("Answer()\n same => n,Wait(10)", "HELD")
+    };
+    assert_ne!(shipped["extensions.conf"], held["extensions.conf"]);
+    assert_eq!(dialplan(&shipped), dialplan(&held));
 }
 
 #[test]
