@@ -106,6 +106,40 @@ pub fn check_kani(value: &serde_json::Value, names: &[String]) -> anyhow::Result
     );
     Ok(())
 }
+pub fn check_mutants(value: &serde_json::Value, sources: &[&str]) -> anyhow::Result<()> {
+    let count = |name: &str| {
+        value[name]
+            .as_u64()
+            .with_context(|| format!("missing mutation count: {name}"))
+    };
+    let caught = count("caught")?;
+    ensure!(
+        caught > 0
+            && count("missed")? == 0
+            && count("timeout")? == 0
+            && caught.checked_add(count("unviable")?) == Some(count("total_mutants")?),
+        "mutants survived or the campaign is incomplete"
+    );
+    let outcomes = value["outcomes"]
+        .as_array()
+        .context("missing mutation outcomes")?;
+    ensure!(
+        !sources.is_empty(),
+        "the mutation campaign names no sources"
+    );
+    for source in sources {
+        ensure!(
+            outcomes
+                .iter()
+                .any(|outcome| outcome["summary"] == "CaughtMutant"
+                    && outcome["scenario"]["Mutant"]["file"]
+                        .as_str()
+                        .is_some_and(|file| file.starts_with(source))),
+            "the mutation campaign challenged nothing in {source}"
+        );
+    }
+    Ok(())
+}
 struct RuntimeNames {
     ghost: bool,
 }
