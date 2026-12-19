@@ -78,6 +78,15 @@ jobs:
         run: mise x -- just deployment
       - name: Verify TypeScript mutation testing
         run: mise x -- just web-mutants
+      - name: Verify console mutation testing
+        run: mise x -- just console-mutants
+      - name: Build the console and install its browser
+        run: |
+          mise x -- pnpm --dir console install --frozen-lockfile --ignore-scripts
+          mise x -- pnpm --dir console build
+          mise x -- pnpm --dir console exec playwright install --with-deps chromium
+      - name: Verify the console in a browser
+        run: mise x -- just console-browser
       - name: Collect native reports from the same candidate
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

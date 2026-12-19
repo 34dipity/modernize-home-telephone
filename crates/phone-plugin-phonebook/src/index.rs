@@ -9,7 +9,7 @@ const SCHEMA_VERSION: u32 = 1;
 fn open(path: &Path) -> rusqlite::Result<Connection> {
     let connection = Connection::open_with_flags(
         path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        OpenFlags::SQLITE_OPEN_READ_ONLY.union(OpenFlags::SQLITE_OPEN_NO_MUTEX),
     )?;
     connection.busy_timeout(Duration::from_secs(1))?;
     Ok(connection)
