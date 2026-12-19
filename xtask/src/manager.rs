@@ -126,11 +126,11 @@ pub fn systemd_unit_for_engine(
     let directory = unit_quote(directory)?;
     if engine == crate::container::Engine::Podman {
         return Ok(format!(
-            "[Unit]\nDescription=Home Telephone\nAfter=network-online.target\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nEnvironment=HOMEPHONE_CONTAINER_ENGINE=podman\nExecStart={binary} boot --directory {directory}\nExecStop={binary} stop --directory {directory}\nTimeoutStartSec=180\nTimeoutStopSec=90\nUMask=0077\n\n[Install]\nWantedBy=default.target\n"
+            "[Unit]\nDescription=Home Telephone\nAfter=network-online.target\nStartLimitIntervalSec=0\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nRestart=on-failure\nRestartSec=5\nEnvironment=HOMEPHONE_CONTAINER_ENGINE=podman\nExecStart={binary} boot --directory {directory}\nExecStop={binary} stop --directory {directory}\nTimeoutStartSec=180\nTimeoutStopSec=90\nUMask=0077\n\n[Install]\nWantedBy=default.target\n"
         ));
     }
     Ok(format!(
-        "[Unit]\nDescription=Home Telephone\nRequires=docker.service\nWants=network-online.target\nAfter=network-online.target docker.service\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nUser={user}\nExecStart={binary} boot --directory {directory}\nExecStop={binary} stop --directory {directory}\nTimeoutStartSec=180\nTimeoutStopSec=90\nUMask=0077\n\n[Install]\nWantedBy=multi-user.target\n"
+        "[Unit]\nDescription=Home Telephone\nRequires=docker.service\nWants=network-online.target\nAfter=network-online.target docker.service\nStartLimitIntervalSec=0\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nRestart=on-failure\nRestartSec=5\nUser={user}\nExecStart={binary} boot --directory {directory}\nExecStop={binary} stop --directory {directory}\nTimeoutStartSec=180\nTimeoutStopSec=90\nUMask=0077\n\n[Install]\nWantedBy=multi-user.target\n"
     ))
 }
 fn output(command: &mut Command) -> anyhow::Result<Vec<u8>> {

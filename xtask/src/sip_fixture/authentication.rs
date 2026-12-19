@@ -8,6 +8,7 @@ use std::{
 const PASSWORD: &str = "gatewayAuthenticationFixture";
 const ARI_PASSWORD: &str = "ariAuthenticationFixture";
 const CALLER: &str = "0312345678";
+const PHONE_ADDRESS: &str = "192.0.2.10";
 
 pub fn check_channel(
     value: &serde_json::Value,
@@ -183,7 +184,7 @@ pub fn run(directory: &Path, gateway: &crate::manager::Image) -> anyhow::Result<
         true,
     )?;
     let config = crate::rusterisk::render(&crate::rusterisk::Configuration {
-        address: "127.0.0.1".parse()?,
+        address: PHONE_ADDRESS.parse()?,
         ari_password: ARI_PASSWORD,
         browser_password: PASSWORD,
         gateway_password: PASSWORD,
@@ -191,7 +192,12 @@ pub fn run(directory: &Path, gateway: &crate::manager::Image) -> anyhow::Result<
     })?;
     for (name, body) in config {
         let body = match name.as_str() {
-            "pjsip.conf" => body.replace("bind=0.0.0.0:5060", "bind=127.0.0.1:15060"),
+            "pjsip.conf" => body
+                .replace(
+                    &format!("bind={PHONE_ADDRESS}:5060"),
+                    "bind=127.0.0.1:15060",
+                )
+                .replace(PHONE_ADDRESS, "127.0.0.1"),
             "http.conf" => body.replace("bindport=8088", "bindport=18088"),
             "rtp.conf" => body.replace("10000", "16100").replace("10099", "16199"),
             "extensions.conf" => body

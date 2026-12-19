@@ -26,6 +26,42 @@ fn rusterisk_configuration_uses_explicit_authenticated_transports() {
 }
 
 #[test]
+fn the_production_gateway_listens_on_the_address_it_gives_to_phones() {
+    let sip = |address: &str| {
+        xtask::rusterisk::render(&Configuration {
+            address: address.parse().unwrap(),
+            ari_password: "privateAriCredential",
+            browser_password: "privateBrowserCredential",
+            gateway_password: "privateGatewayCredential",
+            lab: false,
+        })
+        .map(|files| files["pjsip.conf"].clone())
+    };
+    for (address, bind) in [
+        ("192.0.2.10", "192.0.2.10:5060"),
+        ("2001:db8::10", "[2001:db8::10]:5060"),
+    ] {
+        let sip = sip(address).unwrap();
+        let transport = sip.split("[ws]").next().unwrap();
+        assert!(
+            transport.lines().any(|line| line == format!("bind={bind}")),
+            "{transport}"
+        );
+    }
+    for address in [
+        "0.0.0.0",
+        "::",
+        "224.0.0.1",
+        "ff02::1",
+        "127.0.0.1",
+        "::1",
+        "255.255.255.255",
+    ] {
+        assert!(sip(address).is_err(), "{address}");
+    }
+}
+
+#[test]
 fn rendered_gateway_has_authenticated_ports_and_native_fallback() {
     let mut config = Configuration {
         address: "192.0.2.10".parse().unwrap(),

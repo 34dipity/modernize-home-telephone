@@ -1,13 +1,32 @@
 pub use crate::asterisk::Configuration;
 use crate::operations::{finish_cleanup, private_directory, private_file, sync_parent};
 use anyhow::{Context, ensure};
-use std::{collections::BTreeMap, fs, net::IpAddr, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    path::Path,
+};
+
+const SIP_PORT: u16 = 5060;
 
 pub fn render(config: &Configuration<'_>) -> anyhow::Result<BTreeMap<String, String>> {
     crate::asterisk::validate_credentials(config)?;
-    let bind = if config.lab { "127.0.0.1" } else { "0.0.0.0" };
+    ensure!(
+        !config.address.is_unspecified()
+            && !config.address.is_multicast()
+            && config.address != IpAddr::V4(Ipv4Addr::BROADCAST)
+            && (config.lab || !config.address.is_loopback()),
+        "the gateway needs an address that phones can reach"
+    );
+    let listen = if config.lab {
+        IpAddr::V4(Ipv4Addr::LOCALHOST)
+    } else {
+        config.address
+    };
+    let bind = SocketAddr::new(listen, SIP_PORT);
     let mut sip = format!(
-        "[udp]\ntype=transport\nprotocol=udp\nbind={bind}:5060\nexternal_media_address={address}\n[ws]\ntype=transport\nprotocol=ws\nbind=127.0.0.1\nexternal_media_address={address}\n",
+        "[udp]\ntype=transport\nprotocol=udp\nbind={bind}\nexternal_media_address={address}\n[ws]\ntype=transport\nprotocol=ws\nbind=127.0.0.1\nexternal_media_address={address}\n",
         address = config.address
     );
     for (name, transport, context, password) in [

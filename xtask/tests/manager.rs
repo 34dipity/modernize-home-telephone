@@ -279,3 +279,24 @@ fn boot_units_preserve_paths_and_use_the_supervised_lifecycle() {
         .is_err()
     );
 }
+
+#[test]
+fn boot_units_retry_until_the_gateway_address_is_ready() {
+    for engine in [
+        xtask::container::Engine::Docker,
+        xtask::container::Engine::Podman,
+    ] {
+        let unit = xtask::manager::systemd_unit_for_engine(
+            std::path::Path::new("/opt/homephone"),
+            std::path::Path::new("/srv/phone"),
+            "1000",
+            engine,
+        )
+        .unwrap();
+        let (head, service) = unit.split_once("[Service]\n").unwrap();
+        assert!(head.lines().any(|line| line == "StartLimitIntervalSec=0"));
+        for setting in ["Restart=on-failure", "RestartSec=5"] {
+            assert!(service.lines().any(|line| line == setting), "{unit}");
+        }
+    }
+}
