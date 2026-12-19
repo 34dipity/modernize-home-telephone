@@ -258,6 +258,21 @@ pub(super) struct Client {
 }
 
 impl Client {
+    /// Waits for the first counters, which SIPp writes after it binds its address.
+    pub(super) fn await_listening(&self) -> anyhow::Result<()> {
+        let [_, log, report] = &self.artifacts;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !report.metadata().is_ok_and(|metadata| metadata.len() > 0) {
+            ensure!(
+                Instant::now() < deadline,
+                "SIPp did not start; inspect {}",
+                log.display()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        Ok(())
+    }
+
     /// Waits for SIPp, calls `observe` meanwhile, and returns the scenario, log, and counters.
     pub(super) fn finish(
         mut self,

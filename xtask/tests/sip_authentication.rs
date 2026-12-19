@@ -1,12 +1,12 @@
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
 use xtask::sip_fixture::{
     check_channel, check_client_report, check_connected, held_settings, scenario, shipped_settings,
 };
 
 #[test]
 fn a_call_sends_its_later_requests_to_the_received_contact() {
-    let call = scenario("fxo", false, true, true, "password");
+    let call = scenario("fxo", false, true, true, "password", Duration::from_secs(1));
     let (dialed, answered) = call.split_once("<recv response=\"200\"").unwrap();
     assert!(!dialed.contains("[$target]"));
     let redirect = answered
