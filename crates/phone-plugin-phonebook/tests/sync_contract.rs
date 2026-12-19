@@ -382,6 +382,28 @@ async fn origins_must_be_https_or_loopback_fixtures_and_refuse_redirects() {
     assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0);
 }
 
+#[tokio::test]
+async fn a_changed_archive_replaces_an_index_with_the_same_snapshot() {
+    let data = tempfile::tempdir().unwrap();
+    let fixture = serve(FIRST, &decoded(FIRST, 1, &ROWS[2..3])).await;
+    client(&fixture.origin).run(data.path()).await.unwrap();
+    {
+        let mut served = fixture.served.lock().unwrap();
+        served.archive = compressed(&decoded(FIRST, 1, &ROWS[3..4]));
+        served.listing = listing(FIRST, &served.archive, serde_json::Value::Null);
+    }
+    assert!(matches!(
+        client(&fixture.origin).run(data.path()).await.unwrap(),
+        Report::Installed { .. }
+    ));
+    assert_eq!(
+        lookup(data.path(), number("0775520001"))
+            .unwrap()
+            .as_deref(),
+        Some("第二小学校（学校）")
+    );
+}
+
 #[test]
 fn lookups_distinguish_a_missing_index_from_a_damaged_one() {
     let data = tempfile::tempdir().unwrap();
