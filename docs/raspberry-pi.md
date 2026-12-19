@@ -58,6 +58,9 @@ WebRTC audio uses Interactive Connectivity Establishment (ICE) to choose a media
 The gateway binds browser media to the address supplied to `init --address`, which must belong to a network interface on the Pi.
 The path must reach the Pi's Real-time Transport Protocol (RTP) range, 10000 through 10099, over the User Datagram Protocol (UDP).
 The HT813 needs local network access to port 5060 for SIP over UDP and the RTP range.
+The gateway listens for the HT813 on the same address, so set the HT813 SIP server to that address.
+Earlier releases wrote `bind=0.0.0.0:5060` to `config/rusterisk/pjsip.conf`, and the gateway ended each answered call after 32 seconds.
+An update keeps that file, so replace `0.0.0.0` with the address and restart the service while the line is idle.
 Rusterisk serves the Asterisk REST Interface (ARI) on loopback port 8088.
 The gateway reads `config/rusterisk` and stores recorded wave files under `spool/recording`.
 Use the administration executable from the candidate package when upgrading an Asterisk installation.
@@ -70,6 +73,8 @@ Tailnet audio reachability and the local network firewall belong to installation
 
 Generate a systemd unit using the actual absolute executable path and service user.
 The generated unit waits for Docker and the network, starts through the recovery-aware `boot` command, and stops the owned containers through `stop`.
+The unit repeats a failed start every five seconds, because the gateway address can appear after the HT813 finishes starting.
+Replace a unit from an earlier release to add the retry.
 
 ```sh
 ./homephone unit --directory ./telephone --binary "$(pwd)/homephone" --user "$(id -un)" --output ./homephone.service

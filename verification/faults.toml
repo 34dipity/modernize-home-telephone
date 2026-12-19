@@ -781,6 +781,20 @@ enforcement = "A sealed package with the previous gateway source is rejected unt
 
 [[cases]]
 source = "xtask/tests/asterisk.rs"
+test = "the_production_gateway_listens_on_the_address_it_gives_to_phones"
+invariant = "An answered call stays connected because the gateway advertises an address that the telephone adapter can reach."
+previous_gap = "The authentication fixture replaced the wildcard listener with loopback, so no check used the generated production listener."
+enforcement = "Rendering checks require the configured IPv4 or IPv6 address in the production listener and refuse wildcard and multicast addresses."
+
+[[cases]]
+source = "xtask/tests/manager.rs"
+test = "boot_units_retry_until_the_gateway_address_is_ready"
+invariant = "The telephone service starts after a power loss even when the gateway address appears late."
+previous_gap = "A wildcard listener started without the address, so no check covered a start that fails until the Ethernet link is ready."
+enforcement = "The generated Docker and Podman units must retry every failed start without a start limit."
+
+[[cases]]
+source = "xtask/tests/asterisk.rs"
 test = "rendered_gateway_has_authenticated_ports_and_native_fallback"
 invariant = "Registered endpoints retain digest-based identification when caller identity differs from the endpoint name."
 previous_gap = "Global identifier ordering did not opt endpoints into auth_username, and a broad lab IP match could hide the missing endpoint configuration."

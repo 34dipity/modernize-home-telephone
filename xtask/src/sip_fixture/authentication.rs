@@ -191,7 +191,7 @@ pub fn run(directory: &Path, gateway: &crate::manager::Image) -> anyhow::Result<
     })?;
     for (name, body) in config {
         let body = match name.as_str() {
-            "pjsip.conf" => body.replace("bind=0.0.0.0:5060", "bind=127.0.0.1:15060"),
+            "pjsip.conf" => body.replace("bind=127.0.0.1:5060", "bind=127.0.0.1:15060"),
             "http.conf" => body.replace("bindport=8088", "bindport=18088"),
             "rtp.conf" => body.replace("10000", "16100").replace("10099", "16199"),
             "extensions.conf" => body
