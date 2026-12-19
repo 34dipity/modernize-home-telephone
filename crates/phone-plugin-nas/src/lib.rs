@@ -282,18 +282,12 @@ impl Destination {
 
     pub async fn ensure_directory(&self) -> Result<(), Failure> {
         let mut parent = self.clone();
-        parent.directory = "/".into();
-        let mut prefix = String::new();
-        for part in self.directory.split('/') {
-            match parent.execute(&format!("mkdir {part}")).await {
+        for (container, name) in folders(&self.directory) {
+            parent.directory = container.into();
+            match parent.execute(&format!("mkdir {name}")).await {
                 Ok(()) | Err(Failure::Exists) => {}
                 Err(error) => return Err(error),
             }
-            if !prefix.is_empty() {
-                prefix.push('/');
-            }
-            prefix.push_str(part);
-            parent.directory = prefix.clone();
         }
         Ok(())
     }
@@ -305,10 +299,7 @@ impl Destination {
         expected: &Identity,
     ) -> Result<(), Failure> {
         self.run(self.retrieval(id, destination, expected)?).await?;
-        if identify(destination, expected.bytes).await? != *expected {
-            return Err(Failure::Integrity);
-        }
-        Ok(())
+        confirm(destination, expected).await
     }
 
     pub async fn publish(
@@ -338,6 +329,28 @@ impl Destination {
             }
         }
         Ok(())
+    }
+}
+
+fn folders(directory: &str) -> Vec<(&str, &str)> {
+    directory
+        .split('/')
+        .scan(0_usize, |start, name| {
+            let container = directory
+                .get(..start.saturating_sub(1))
+                .filter(|container| !container.is_empty())
+                .unwrap_or("/");
+            *start += name.len() + 1;
+            Some((container, name))
+        })
+        .collect()
+}
+
+async fn confirm(copy: &Path, expected: &Identity) -> Result<(), Failure> {
+    if identify(copy, expected.bytes).await? == *expected {
+        Ok(())
+    } else {
+        Err(Failure::Integrity)
     }
 }
 
@@ -447,6 +460,33 @@ mod tests {
         ] {
             assert!(matches!(outcome, Err(Failure::Unavailable)), "{outcome:?}");
         }
+    }
+
+    #[test]
+    fn each_folder_is_created_inside_the_previous_one() {
+        assert_eq!(folders("calls"), [("/", "calls")]);
+        assert_eq!(
+            folders("telephone/recordings/2026"),
+            [
+                ("/", "telephone"),
+                ("telephone", "recordings"),
+                ("telephone/recordings", "2026"),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_retrieved_copy_must_match_the_archived_audio() {
+        let directory = tempfile::tempdir().unwrap();
+        let copy = directory.path().join("audio.wav");
+        tokio::fs::write(&copy, b"audio").await.unwrap();
+        let archived = identify(&copy, 5).await.unwrap();
+        assert!(confirm(&copy, &archived).await.is_ok());
+        tokio::fs::write(&copy, b"other").await.unwrap();
+        assert!(matches!(
+            confirm(&copy, &archived).await,
+            Err(Failure::Integrity)
+        ));
     }
 
     #[test]
