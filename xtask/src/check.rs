@@ -388,7 +388,7 @@ pub fn gateway_authentication(directory: &Path) -> anyhow::Result<()> {
         "missing SIP authentication observations"
     );
     println!(
-        "Verified seven SIP authentication cases in {}",
+        "Verified seven SIP authentication cases and one connected call in {}",
         directory.display()
     );
     Ok(())
