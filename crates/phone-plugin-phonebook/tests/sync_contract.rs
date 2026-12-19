@@ -1,5 +1,5 @@
 use phone_core::{DialNumber, directory::NationalNumber};
-use phone_plugin_phonebook::{INDEX_FILE, Limits, Report, Sync, lookup};
+use phone_plugin_phonebook::{INDEX_FILE, Limits, Report, Sync, install, label, lookup};
 use sha2::Digest as _;
 use std::sync::{Arc, Mutex};
 
@@ -402,6 +402,46 @@ async fn a_changed_archive_replaces_an_index_with_the_same_snapshot() {
             .as_deref(),
         Some("第二小学校（学校）")
     );
+}
+
+#[test]
+fn a_caller_gets_a_label_for_a_listed_national_number() {
+    let data = tempfile::tempdir().unwrap();
+    install(
+        data.path(),
+        FIRST,
+        SECOND,
+        1,
+        &[(number("0775520001"), "第一小学校（学校）".into())],
+    )
+    .unwrap();
+    for caller in ["0775520001", "+81775520001"] {
+        assert_eq!(
+            label(data.path(), caller).unwrap().as_deref(),
+            Some("第一小学校（学校）"),
+            "{caller}"
+        );
+    }
+    for caller in ["0775520002", "", "anonymous", "110", "+15550100"] {
+        assert_eq!(label(data.path(), caller).unwrap(), None, "{caller}");
+    }
+}
+
+#[test]
+fn an_index_names_its_snapshot_and_archive_by_whole_digests() {
+    let data = tempfile::tempdir().unwrap();
+    for refused in [
+        "a".repeat(63),
+        "a".repeat(65),
+        "A".repeat(64),
+        "g".repeat(64),
+        String::new(),
+    ] {
+        assert!(install(data.path(), &refused, SECOND, 0, &[]).is_err());
+        assert!(install(data.path(), FIRST, &refused, 0, &[]).is_err());
+    }
+    assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0);
+    install(data.path(), &"0af9".repeat(16), SECOND, 0, &[]).unwrap();
 }
 
 #[test]
