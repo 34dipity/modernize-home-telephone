@@ -347,6 +347,7 @@ pub enum Check {
     Miri,
     Fuzz,
     Mutants,
+    PluginMutants,
     WebMutants,
     ConsoleMutants,
 }
@@ -357,6 +358,7 @@ impl Check {
             Self::Miri => "miri",
             Self::Fuzz => "fuzz",
             Self::Mutants => "mutants",
+            Self::PluginMutants => "plugin_mutants",
             Self::WebMutants => "web_mutants",
             Self::ConsoleMutants => "console_mutants",
         }
@@ -365,7 +367,7 @@ impl Check {
         match self {
             Self::WebMutants => Some("web"),
             Self::ConsoleMutants => Some("console"),
-            Self::Proof | Self::Miri | Self::Fuzz | Self::Mutants => None,
+            Self::Proof | Self::Miri | Self::Fuzz | Self::Mutants | Self::PluginMutants => None,
         }
     }
 }
@@ -396,6 +398,8 @@ fn binding(check: Check) -> anyhow::Result<BTreeMap<String, String>> {
                     || name.starts_with("xtask/")
                     || name == "verification/contracts.toml"
                     || (matches!(check, Check::Fuzz) && name.starts_with("fuzz/"))
+                    || (matches!(check, Check::PluginMutants)
+                        && PLUGIN_SOURCES.iter().any(|source| name.starts_with(source)))
             }
         })
         .collect())
@@ -759,6 +763,26 @@ pub fn inside(check: Check) -> anyhow::Result<()> {
                     "verification adapter mutation was not caught: {function}"
                 );
             }
+            report
+        }
+        Check::PluginMutants => {
+            let mut command = Command::new("cargo");
+            command
+                .env("CARGO_INCREMENTAL", "0")
+                .args(["mutants", "--jobs", "1", "--build-timeout", "300"])
+                .args(["--timeout", "60", "--output"])
+                .arg(&run);
+            for source in PLUGIN_SOURCES {
+                let package = source.trim_start_matches("crates/").trim_end_matches('/');
+                command.args(["--package", package]);
+            }
+            let status = run_logged(&mut command, &run.join("mutants.log"))?;
+            ensure!(status.success(), "the plugin mutation campaign failed");
+            let report = run.join("mutants.out/outcomes.json");
+            check_mutants(
+                &serde_json::from_slice(&std::fs::read(&report)?)?,
+                PLUGIN_SOURCES,
+            )?;
             report
         }
         Check::WebMutants | Check::ConsoleMutants => unreachable!(),
@@ -1208,6 +1232,7 @@ pub fn receipts() -> anyhow::Result<()> {
         Check::Miri,
         Check::Fuzz,
         Check::Mutants,
+        Check::PluginMutants,
         Check::WebMutants,
         Check::ConsoleMutants,
     ] {
@@ -1249,6 +1274,11 @@ const PATH_LENGTH_GUARD: &str =
     "if !crate::bytes::nonempty_within(bytes.len(), MAX_RELATIVE_PATH_BYTES) { return false; }";
 const NUMBER_LENGTH_GUARD: &str = "if !bytes::nonempty_within(bytes.len(), MAX_DIAL_NUMBER_BYTES) { return Err(Refusal::InvalidNumber); }";
 const CACHE_KEY_HEX_DIGITS: usize = 24;
+const PLUGIN_SOURCES: &[&str] = &[
+    "crates/phone-plugin-nas/",
+    "crates/phone-plugin-ntfy/",
+    "crates/phone-plugin-phonebook/",
+];
 const IMAGE_ID_LENGTH: usize = 71;
 const SHA256_HEX_DIGITS: usize = 64;
 const NODE_VERIFICATION_ROOT: &str = "/opt";

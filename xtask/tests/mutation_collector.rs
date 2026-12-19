@@ -1,10 +1,12 @@
 #![cfg(unix)]
 
+use clap::ValueEnum as _;
 use std::{os::unix::fs::PermissionsExt, path::Path, process::Command};
 
 const PRIVATE_EXECUTABLE_MODE: u32 = 0o700;
+const COMPLETE: &str = "nothing";
 
-fn observe(missing: &str) {
+fn observe(campaign: &str, missing: &str) {
     let temporary = tempfile::tempdir().unwrap();
     let root = temporary.path();
     for name in ["bin", "verification", "xtask/src", "crates/phone-core/src"] {
@@ -27,6 +29,9 @@ fn observe(missing: &str) {
         ("xtask/src/assurance.rs", "inside"),
         ("xtask/src/check.rs", "browser"),
         ("crates/phone-core/src/lib.rs", "parse"),
+        ("crates/phone-plugin-nas/src/lib.rs", "folders"),
+        ("crates/phone-plugin-ntfy/src/lib.rs", "publish"),
+        ("crates/phone-plugin-phonebook/src/lib.rs", "label"),
     ]
     .into_iter()
     .filter(|(file, function)| *function != missing && !file.starts_with(missing))
@@ -76,6 +81,7 @@ exit 73
         .current_dir(root)
         .env("PATH", std::env::join_paths(paths).unwrap())
         .env("HOMEPHONE_TEST_REPORT", &report)
+        .env("HOMEPHONE_CAMPAIGN", campaign)
         .env("HOMEPHONE_MISSING_MUTATION", missing)
         .output()
         .unwrap();
@@ -92,16 +98,38 @@ fn mutation_collector_child() {
     let Ok(missing) = std::env::var("HOMEPHONE_MISSING_MUTATION") else {
         return;
     };
-    let error = xtask::assurance::inside(xtask::assurance::Check::Mutants)
-        .expect_err("an incomplete adapter campaign produced successful evidence");
-    let cause = format!("{error:#}");
+    let campaign = std::env::var("HOMEPHONE_CAMPAIGN").unwrap();
+    let receipt = format!(".cache/assurance/{}.json", campaign.replace('-', "_"));
+    let outcome =
+        xtask::assurance::inside(xtask::assurance::Check::from_str(&campaign, false).unwrap());
+    if missing == COMPLETE {
+        outcome.unwrap();
+        assert!(Path::new(&receipt).exists());
+        return;
+    }
+    let cause = format!(
+        "{:#}",
+        outcome.expect_err("an incomplete adapter campaign produced successful evidence")
+    );
     assert!(cause.contains(&missing), "{cause}");
-    assert!(!Path::new(".cache/assurance/mutants.json").exists());
+    assert!(!Path::new(&receipt).exists());
 }
 
 #[test]
 fn mutation_collection_refuses_missing_adapter_results() {
-    for missing in ["browser", "inside", "crates/phone-core/"] {
-        observe(missing);
+    for missing in ["browser", "inside", "crates/phone-core/", COMPLETE] {
+        observe("mutants", missing);
+    }
+}
+
+#[test]
+fn plugin_mutation_collection_refuses_an_unchallenged_plugin() {
+    for missing in [
+        "crates/phone-plugin-nas/",
+        "crates/phone-plugin-ntfy/",
+        "crates/phone-plugin-phonebook/",
+        COMPLETE,
+    ] {
+        observe("plugin-mutants", missing);
     }
 }
