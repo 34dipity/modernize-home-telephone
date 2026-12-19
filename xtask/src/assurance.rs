@@ -720,21 +720,8 @@ pub fn inside(check: Check) -> anyhow::Result<()> {
             let status = run_logged(&mut command, &run.join("mutants.log"))?;
             let report = run.join("mutants.out/outcomes.json");
             let value: serde_json::Value = serde_json::from_slice(&std::fs::read(&report)?)?;
-            ensure!(
-                status.success()
-                    && value["total_mutants"]
-                        .as_u64()
-                        .is_some_and(|count| count > 0)
-                    && value["caught"].as_u64().is_some_and(|count| count > 0)
-                    && value["missed"] == 0
-                    && value["timeout"] == 0
-                    && value["caught"]
-                        .as_u64()
-                        .zip(value["unviable"].as_u64())
-                        .is_some_and(|(caught, unviable)| Some(caught + unviable)
-                            == value["total_mutants"].as_u64()),
-                "mutants survived or the campaign is incomplete"
-            );
+            ensure!(status.success(), "the Rust mutation campaign failed");
+            check_mutants(&value, &["crates/phone-core/"])?;
             let image_results: Vec<_> = value["outcomes"]
                 .as_array()
                 .context("missing mutation outcomes")?

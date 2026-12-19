@@ -26,9 +26,10 @@ fn observe(missing: &str) {
         ("xtask/src/assurance.rs", "restore_verification_ownership"),
         ("xtask/src/assurance.rs", "inside"),
         ("xtask/src/check.rs", "browser"),
+        ("crates/phone-core/src/lib.rs", "parse"),
     ]
     .into_iter()
-    .filter(|(_, function)| *function != missing)
+    .filter(|(file, function)| *function != missing && !file.starts_with(missing))
     .map(|(file, function)| {
         serde_json::json!({
             "scenario": {"Mutant": {"file": file, "function": {"function_name": function}}},
@@ -100,7 +101,7 @@ fn mutation_collector_child() {
 
 #[test]
 fn mutation_collection_refuses_missing_adapter_results() {
-    for missing in ["browser", "inside"] {
+    for missing in ["browser", "inside", "crates/phone-core/"] {
         observe(missing);
     }
 }
