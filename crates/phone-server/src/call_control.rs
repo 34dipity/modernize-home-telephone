@@ -243,7 +243,7 @@ impl Control {
         result.await.map_err(|_| Failure::Unavailable)?
     }
 
-    /// Refuses the deletion of a call that still occupies the line.
+    /// Refuses the deletion of a call that the gateway has or can have.
     pub async fn deletable(&self, id: Uuid) -> Result<(), Failure> {
         let (reply, result) = oneshot::channel();
         let sent = self
@@ -415,8 +415,10 @@ impl Actor {
         let active = self.active.as_ref();
         if active.is_some_and(|active| active.call.id == id) || self.live.contains(&id) {
             Err(Failure::Busy)
-        } else {
+        } else if self.announcer.readiness.borrow().initialized() {
             Ok(())
+        } else {
+            Err(Failure::Unavailable)
         }
     }
 

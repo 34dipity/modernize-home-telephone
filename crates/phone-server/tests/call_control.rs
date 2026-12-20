@@ -1035,6 +1035,29 @@ async fn a_restarted_server_repeats_the_hangup_that_the_gateway_refused() {
 }
 
 #[tokio::test]
+async fn a_restarted_server_keeps_every_row_until_it_knows_the_calls() {
+    let mut home = Home::start().await;
+    let id = home.connected(LINE).await;
+    home.control.command(id, Command::Hangup).await.unwrap();
+    home.control.shutdown().await;
+    let Home {
+        gateway,
+        directory,
+        control,
+        ..
+    } = home;
+    drop(control);
+    gateway.refuse(Method::GET, "events", StatusCode::SERVICE_UNAVAILABLE);
+    let control = connect(&gateway, directory.path(), |_| {}).await;
+    let early = control.deletable(id).await;
+    gateway.accept();
+    control.wait_ready().await.unwrap();
+    let kept = matches!(early, Err(Failure::Unavailable));
+    assert_eq!((kept, control.deletable(id).await.is_ok()), (true, true));
+    control.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_restarted_server_never_offers_an_ended_call_again() {
     let gateway = Gateway::start().await;
     let directory = tempfile::tempdir().unwrap();
