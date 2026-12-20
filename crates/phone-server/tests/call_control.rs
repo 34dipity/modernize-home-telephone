@@ -918,6 +918,36 @@ async fn a_candidate_server_starts_in_maintenance() {
 }
 
 #[tokio::test]
+async fn a_server_that_starts_in_maintenance_resumes_during_a_conversation() {
+    let mut home = Home::start().await;
+    let id = home.connected(LINE).await;
+    home.control.shutdown().await;
+    let start = Start {
+        maintenance: true,
+        transcripts: false,
+    };
+    let Home {
+        gateway,
+        directory,
+        control,
+        ..
+    } = home;
+    drop(control);
+    let (config, client, store) = parts(&gateway, directory.path(), |_| {}).await;
+    let control = Control::start_with(config, client, store, start);
+    let reconciled = async {
+        while !control.initialized() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(PATIENCE, reconciled).await.unwrap();
+    control.maintenance(false).await.unwrap();
+    assert!(control.ready());
+    let ended = control.command(id, Command::Hangup).await.unwrap();
+    assert_eq!(ended.reason.as_deref(), Some("local_hangup"));
+}
+
+#[tokio::test]
 async fn a_late_choice_follows_the_call_that_already_rings() {
     let mut home = Home::start().await;
     home.gateway

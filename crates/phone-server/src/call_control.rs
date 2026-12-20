@@ -286,7 +286,7 @@ impl Actor {
     }
 
     fn maintain(&mut self, enabled: bool) -> Result<(), Failure> {
-        if self.active.is_some() || enabled && !self.live.is_empty() {
+        if enabled && (self.active.is_some() || !self.live.is_empty()) {
             return Err(Failure::Busy);
         }
         self.maintenance = enabled;
