@@ -385,7 +385,10 @@ impl Installation {
         if refused.is_err() && !self.gateway_runs()? {
             return Ok(());
         }
-        refused
+        let (_, gateway) = self.names();
+        refused.with_context(|| {
+            format!("a call can still run; if nobody talks, stop the container {gateway} first")
+        })
     }
     fn gateway_runs(&self) -> anyhow::Result<bool> {
         let (_, gateway) = self.names();

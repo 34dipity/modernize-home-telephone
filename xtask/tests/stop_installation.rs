@@ -107,7 +107,9 @@ fn stop_child() {
 #[test]
 fn a_running_gateway_with_unknown_calls_never_stops() {
     let (error, commands) = stopped(true);
-    assert!(error.is_some());
+    let error = error.unwrap();
+    let advice = "stop the container homephone-00000000000000000000000000000001-gateway first";
+    assert!(error.contains(advice), "{error}");
     assert!(!commands.contains("stop "), "{commands}");
 }
 
