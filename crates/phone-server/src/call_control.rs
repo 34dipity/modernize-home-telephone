@@ -327,13 +327,12 @@ impl Actor {
         if self.active.is_none() {
             self.adopt(&calls).await?;
         }
-        if let Some(active) = self
-            .active
-            .as_ref()
-            .filter(|active| active.call.phase != Phase::Ended)
-            && listed(&calls, active.call.id).is_none()
-        {
-            self.end("gateway_disconnected").await?;
+        let active = self.active.as_ref().map(|active| &active.call);
+        if let Some(call) = active.filter(|call| call.phase != Phase::Ended) {
+            match listed(&calls, call.id) {
+                Some(listed) => self.update(listed).await?,
+                None => self.end("gateway_disconnected").await.map(drop)?,
+            }
         }
         self.ready.send_replace(true);
         for call in calls {
@@ -426,7 +425,7 @@ impl Actor {
             return Ok(());
         }
         match changed.state {
-            CallState::Connected => self.connect().await,
+            CallState::Connected if self.allowed(Action::Connect).is_ok() => self.connect().await,
             CallState::Ended | CallState::Interrupted => {
                 self.end("remote_hangup").await?;
                 Ok(())
@@ -435,12 +434,12 @@ impl Actor {
             | CallState::Calling
             | CallState::Routing
             | CallState::Ringing
-            | CallState::Answered => Ok(()),
+            | CallState::Answered
+            | CallState::Connected => Ok(()),
         }
     }
 
     async fn connect(&mut self) -> Result<(), Failure> {
-        self.allowed(Action::Connect)?;
         let recording = self.record().await?;
         let limit = self.config.recording.as_ref().map(CallRecording::limit);
         if let Some(active) = &mut self.active {

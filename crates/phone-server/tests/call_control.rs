@@ -623,3 +623,16 @@ async fn a_restarted_server_ends_the_hold_that_the_gateway_ended() {
     let home = home.restart(|_| {}).await;
     assert_eq!(home.stored(id).await.unwrap().phase, Phase::Connected);
 }
+
+#[tokio::test]
+async fn a_restarted_server_notices_the_answer_that_it_missed() {
+    let mut home = Home::with(|config| recorded(config, 60)).await;
+    let id = home.offer(LINE, NUMBER);
+    home.next("ringing").await;
+    home.control.shutdown().await;
+    home.gateway.update(id, "connected");
+    let home = home.restart(|config| recorded(config, 60)).await;
+    let call = home.stored(id).await.unwrap();
+    assert_eq!(call.phase, Phase::Connected);
+    assert_eq!(call.recording, Recording::Pending);
+}
