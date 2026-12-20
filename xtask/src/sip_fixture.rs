@@ -331,8 +331,9 @@ impl Handset {
         )
         .map(Self)
     }
+    /// Waits for the end of the call, which a patient caller can delay.
     pub fn finish(&self, directory: &Path) -> anyhow::Result<()> {
-        self.0.finish(directory, COMPLETION)
+        self.0.finish(directory, CALLER_SETUP)
     }
 }
 
@@ -436,7 +437,7 @@ impl CallerLine {
             "-s",
             "home",
             "-auth_uri",
-            GATEWAY_ADDRESS,
+            &format!("home@{GATEWAY_ADDRESS}"),
             "-cid_str",
             &identity,
             "-sf",
