@@ -36,7 +36,7 @@ pub fn replace(port: &mut impl Port) -> anyhow::Result<phone_core::update::Phase
     }
     // The phones keep ringing in maintenance, so a person can talk by now.
     if let Err(error) = port.quiet() {
-        let error = error.context("a call started during the backup");
+        let error = error.context("the telephone refused to stop after the backup");
         return with_recovery(Err(error), port.resume());
     }
     let switched = (|| -> anyhow::Result<()> {

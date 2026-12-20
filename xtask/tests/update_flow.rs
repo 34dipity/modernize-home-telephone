@@ -136,7 +136,7 @@ fn busy_or_failed_backup_does_not_stop_service_and_committed_calls_are_never_rol
         ..Runtime::default()
     };
     let error = update_flow::replace(&mut call).unwrap_err();
-    assert!(format!("{error:#}").contains("a call started during the backup"));
+    assert!(format!("{error:#}").contains("the telephone refused to stop after the backup"));
     assert_eq!(call.trace, ["quiesce", "backup", "quiet", "resume"]);
     let mut resume = Runtime {
         fail: Some("resume"),
