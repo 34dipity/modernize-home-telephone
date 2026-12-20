@@ -559,14 +559,12 @@ impl Actor {
                 .get(&active.call.caller)
                 .copied()
                 .unwrap_or_default();
-            match phone_core::plugins::route_with_optional_reception(
-                rule.into(),
-                self.reception_available(),
-            ) {
+            match phone_core::plugins::route_with_optional_reception(rule.into(), false) {
                 Route::Ring => self.ring(false).await,
                 Route::End => self.end("number_blocked").await.map(|_| ()),
-                Route::Screen => self.screen().await,
-                Route::Continue | Route::Voicemail => Err(Failure::InvalidTransition),
+                Route::Screen | Route::Continue | Route::Voicemail => {
+                    Err(Failure::InvalidTransition)
+                }
             }
         };
         if let Err(error) = result {
@@ -669,25 +667,6 @@ impl Actor {
                     }
                 }
             }
-        }
-        Ok(())
-    }
-
-    async fn screen(&mut self) -> Result<(), Failure> {
-        self.answer_and_record().await?;
-        self.transition(Action::Screen, "screening").await?;
-        if let Err(error) = self.start_media(Purpose::Screening).await {
-            let code = match &error {
-                Failure::Internal(cause) => cause
-                    .downcast_ref::<crate::media::StartupFault>()
-                    .map_or_else(|| "media_start_failed".into(), ToString::to_string),
-                _ => "media_start_failed".into(),
-            };
-            if let Some(active) = &mut self.active {
-                tracing::warn!(operation="screening",call_id=%active.call.id,code);
-                active.call.last_error = Some("screening_unavailable".into());
-            }
-            self.ring(false).await?;
         }
         Ok(())
     }
@@ -1100,10 +1079,7 @@ impl Actor {
         match timeout {
             Timeout::None => Ok(()),
             Timeout::Ring => self.ring(false).await,
-            Timeout::Message if !self.reception_available() => {
-                self.end("no_answer").await.map(|_| ())
-            }
-            Timeout::Message => self.voicemail().await,
+            Timeout::Message => self.end("no_answer").await.map(|_| ()),
             Timeout::End => {
                 let reason = if active.call.phase == Phase::Offered {
                     "admission_failed"

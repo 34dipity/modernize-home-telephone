@@ -300,13 +300,6 @@ previous_gap = "Metadata writers relied on a parent directory left by an earlier
 enforcement = "A fresh nested receipt path must be created, while a conflicting directory retains its original contents and no partial metadata file."
 
 [[cases]]
-source = "crates/phone-server/tests/gateway_readiness_faults.rs"
-test = "external_media_waits_for_its_own_stasis_event_before_bridge_attachment"
-invariant = "An external media channel cannot be attached before its own StasisStart event."
-previous_gap = "The gateway fixture treated the successful create response as readiness and never delayed entry into the Stasis application."
-enforcement = "A delayed Stasis event makes premature attachment fail, an unrelated channel cannot release the wait, and a separate watch contract checks exact channel identity and disconnect reset."
-
-[[cases]]
 source = "crates/phone-server/tests/postcall_faults.rs"
 test = "successful_recording_jobs_preserve_call_faults_and_clear_only_their_own_errors"
 invariant = "Successful background work cannot erase a fault from a different call operation."
@@ -1243,10 +1236,10 @@ enforcement = "Repeat read-aloud on a connected call with AI off and compare the
 
 [[cases]]
 source = "crates/phone-server/tests/controller_contract.rs"
-test = "ringing_deadlines_select_reception_and_outgoing_no_answer"
-invariant = "Available reception handles unanswered incoming calls while outgoing calls end without voicemail."
-previous_gap = "Deadline tests covered disabled reception without distinguishing the outgoing terminal reason."
-enforcement = "Use short controller deadlines with the mock provider, require incoming voicemail and capture stop before channel deletion, and require outgoing no-answer without voicemail or capture stop."
+test = "unanswered_calls_end_without_a_message_in_both_directions"
+invariant = "An unanswered call ends without a recorded message in both directions, even with transcripts configured."
+previous_gap = "Configured transcripts also selected the AI reception, which answered the line after the ringing deadline."
+enforcement = "Use short controller deadlines with the mock provider, and require the no-answer reason without a capture stop for incoming and outgoing calls."
 
 [[cases]]
 source = "crates/phone-server/tests/controller_contract.rs"
@@ -1274,7 +1267,7 @@ source = "crates/phone-server/tests/controller_contract.rs"
 test = "explicit_recording_captures_ordinary_calls_without_ai_or_provider_media"
 invariant = "Explicit recording operates independently of AI reception after endpoint answer."
 previous_gap = "The recording guard required AI reception, so ordinary calls with AI off never started capture."
-enforcement = "An answered endpoint must start exactly one recording without provider media or announcement playback."
+enforcement = "An answered endpoint must start exactly one recording without provider media or announcement playback, and its capture must stop before channel deletion."
 
 [[cases]]
 source = "crates/phone-server/tests/manual_retention.rs"

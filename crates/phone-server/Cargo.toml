@@ -35,11 +35,6 @@ name = "media_contract"
 path = "tests/media_contract.rs"
 required-features = ["plugin-ai"]
 
-[[test]]
-name = "gateway_readiness_faults"
-path = "tests/gateway_readiness_faults.rs"
-required-features = ["plugin-ai"]
-
 [dependencies]
 tower = { version = "0.5", features = ["util"] }
 anyhow = "1"
