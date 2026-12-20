@@ -194,6 +194,12 @@ fn message(
     )
 }
 
+/// Removes the registration of a telephone, so that no later call rings it.
+pub fn departure(user: &str, password: &str) -> String {
+    scenario(user, true, true, true, password, Duration::ZERO)
+        .replace("\nExpires: 600\n", "\nExpires: 0\n")
+}
+
 pub fn scenario(
     user: &str,
     register: bool,
