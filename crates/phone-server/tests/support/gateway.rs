@@ -189,12 +189,12 @@ impl Shared {
         headers: &HeaderMap,
         body: &Bytes,
         operation: &str,
-    ) -> Result<Value, Response> {
+    ) -> Result<Value, StatusCode> {
         if headers
             .get("authorization")
             .is_none_or(|value| value != AUTHORIZATION)
         {
-            return Err(refusal(StatusCode::UNAUTHORIZED));
+            return Err(StatusCode::UNAUTHORIZED);
         }
         let body = serde_json::from_slice(body).unwrap_or(Value::Null);
         let mut calls = self.calls.lock().unwrap();
@@ -208,7 +208,7 @@ impl Shared {
             .iter()
             .find(|(refused, name, _)| refused == method && *name == operation)
         {
-            Some((_, _, status)) => Err(refusal(*status)),
+            Some((_, _, status)) => Err(*status),
             None => Ok(body),
         }
     }
@@ -219,8 +219,8 @@ fn refusal(status: StatusCode) -> Response {
 }
 
 async fn events(State(shared): State<Shared>, headers: HeaderMap, uri: Uri) -> Response {
-    if let Err(response) = shared.admit(&Method::GET, &uri, &headers, &Bytes::new(), "events") {
-        return response;
+    if let Err(status) = shared.admit(&Method::GET, &uri, &headers, &Bytes::new(), "events") {
+        return refusal(status);
     }
     let (mut lines, snapshot) = {
         let calls = shared.calls.lock().unwrap();
@@ -250,8 +250,8 @@ async fn call(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Err(response) = shared.admit(&method, &uri, &headers, &body, "call") {
-        return response;
+    if let Err(status) = shared.admit(&method, &uri, &headers, &body, "call") {
+        return refusal(status);
     }
     if method == Method::DELETE {
         shared.update(&id, "ended", None);
@@ -274,7 +274,7 @@ async fn operation(
 ) -> Response {
     let body = match shared.admit(&method, &uri, &headers, &body, &operation) {
         Ok(body) => body,
-        Err(response) => return response,
+        Err(status) => return refusal(status),
     };
     match (method, operation.as_str()) {
         (Method::PUT, "destination") => {
