@@ -562,23 +562,28 @@ impl Actor {
     /// The gateway rings its own fallback after a refused choice.
     async fn choose(&mut self) -> Result<(), Failure> {
         let call = &self.active.as_ref().ok_or(Failure::NotFound)?.call;
-        let (destination, kind) = if call.direction == "outbound" {
-            (call.caller.as_str(), "dialing")
+        let destination = if call.direction == "outbound" {
+            call.caller.as_str()
         } else {
-            (EVERY_PHONE, "ringing")
+            EVERY_PHONE
         };
         if let Err(error) = self.gateway.choose(call.id, destination).await {
             tracing::warn!(operation = "call_choice", code = "fallback_rings", %error);
         }
-        self.ring(kind).await
+        self.ring().await
     }
 
-    /// Limits the ringing even while the history refuses it.
-    async fn ring(&mut self, kind: &str) -> Result<(), Failure> {
+    /// Limits the first ringing of a call, even while the history refuses it.
+    async fn ring(&mut self) -> Result<(), Failure> {
+        if self.allowed(Action::Ring).is_err() {
+            return Ok(());
+        }
+        let active = self.active.as_ref();
+        let outbound = active.is_some_and(|active| active.call.direction == "outbound");
+        let kind = if outbound { "dialing" } else { "ringing" };
         let saved = self.transition(Action::Ring, kind).await;
         let patience = Duration::from_secs(self.config.timers.ringing_seconds.into());
-        let active = self.active.as_mut();
-        if let Some(active) = active.filter(|active| active.call.phase == Phase::Ringing) {
+        if let Some(active) = &mut self.active {
             active.answer_by = Some(Instant::now() + patience);
         }
         saved.map(drop)
@@ -604,10 +609,9 @@ impl Actor {
                 self.end("remote_hangup").await?;
                 Ok(())
             }
+            CallState::Calling | CallState::Ringing => self.ring().await,
             CallState::AwaitingDestination
-            | CallState::Calling
             | CallState::Routing
-            | CallState::Ringing
             | CallState::Answered
             | CallState::Connected => Ok(()),
         }

@@ -799,6 +799,43 @@ async fn a_reconnected_server_keeps_the_caller_after_a_refused_choice() {
 }
 
 #[tokio::test]
+async fn a_repeated_choice_never_restarts_the_ringing_limit() {
+    let mut home = Home::with(|config| config.timers.ringing_seconds = 3).await;
+    home.gateway
+        .refuse(Method::PUT, "destination", StatusCode::SERVICE_UNAVAILABLE);
+    let id = home.offer(LINE, NUMBER);
+    home.next("ringing").await;
+    let ringing = std::time::Instant::now();
+    home.gateway.accept();
+    home.gateway.disconnect();
+    assert_eq!(
+        home.next("ended").await.reason.as_deref(),
+        Some("no_answer")
+    );
+    assert_eq!(home.gateway.choices(id).len(), 2);
+    assert!(ringing.elapsed() < Duration::from_millis(4500));
+}
+
+#[tokio::test]
+async fn a_restarted_server_limits_the_ringing_that_the_gateway_started() {
+    let gateway = Gateway::start().await;
+    let directory = tempfile::tempdir().unwrap();
+    let id = remembered(&gateway, directory.path()).await;
+    gateway.update(id, "ringing");
+    let limited = |config: &mut Config| config.timers.ringing_seconds = 1;
+    let control = connect(&gateway, directory.path(), limited).await;
+    let idle = async {
+        while !gateway.idle() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let idle = tokio::time::timeout(PATIENCE, idle).await;
+    assert!(idle.is_ok(), "the phones keep ringing");
+    control.shutdown().await;
+    assert_eq!(kinds(&control).await, ["incoming", "ringing", "ended"]);
+}
+
+#[tokio::test]
 async fn a_restarted_server_ends_the_blocked_call_that_it_only_saved() {
     let gateway = Gateway::start().await;
     let directory = tempfile::tempdir().unwrap();
