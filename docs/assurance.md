@@ -362,6 +362,7 @@ The update flow arms its recovery only after this step, because `boot` stops the
 A saved call can wait for its destination after the server restarts or connects again.
 The server now continues the call with the same identity, where the busy rule of a second call ended it.
 Each ringing has one limit, even when the history refuses its row or the gateway started it alone.
+Without a row, the limit starts when the server first learns of the ringing and ends with the answer.
 
 Logical call completion and physical resource release have different lifetimes.
 A failed gateway hangup can leave an external channel present after the history row says that the call ended.
@@ -389,6 +390,7 @@ The independent retention theorem checks the decision for arbitrary numeric limi
 Administrative readiness needs a narrower meaning than an HTTP server accepting requests.
 The candidate gate checks an initialized event consumer and completed gateway reconciliation, including a candidate intentionally paused for an update.
 A gateway that answers requests must fail readiness when its event stream is missing.
+The end of the stream ends the readiness and pauses the recording jobs, even while the server waits for another answer.
 Recording workers start paused and remain paused until reconciliation establishes the resource inventory.
 A candidate must complete reconciliation before it captures or deletes recordings.
 Fault fixtures preserve the responsive REST endpoint while independently breaking each missing prerequisite.
