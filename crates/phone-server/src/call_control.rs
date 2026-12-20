@@ -504,10 +504,8 @@ impl Actor {
     async fn offer(&mut self, offered: CallSnapshot) -> Result<(), Failure> {
         let id = parse(offered.id.as_str())?;
         let active = self.active.as_ref().map(|active| &active.call);
-        if active.is_some_and(|call| call.id == id && call.phase != Phase::Ended) {
-            return self.choose().await;
-        }
-        if active.is_some_and(|call| self.live.contains(&call.id)) {
+        let known = active.is_some_and(|call| call.id == id && call.phase != Phase::Ended);
+        if !known && active.is_some_and(|call| self.live.contains(&call.id)) {
             return self.hang_up(id).await;
         }
         let dialed = [HANDSET, BROWSER].contains(&offered.from.as_str());
@@ -519,6 +517,9 @@ impl Actor {
             ("anonymous".into(), "inbound")
         };
         let blocked = !dialed && self.blocks(&number).await?;
+        if known {
+            return self.route(blocked).await;
+        }
         // An ended call can still wait for the history after it freed the line.
         if self.maintenance || self.active.is_some() {
             let destination = if dialed { &number } else { HANDSET };
@@ -540,10 +541,15 @@ impl Actor {
         };
         self.publish(&call, "incoming").await?;
         self.occupy(Some(Active::offered(call)));
+        self.route(blocked).await
+    }
+
+    async fn route(&mut self, blocked: bool) -> Result<(), Failure> {
         if blocked {
-            return self.end("number_blocked").await.map(drop);
+            self.end("number_blocked").await.map(drop)
+        } else {
+            self.choose().await
         }
-        self.choose().await
     }
 
     async fn blocks(&self, number: &str) -> Result<bool, Failure> {

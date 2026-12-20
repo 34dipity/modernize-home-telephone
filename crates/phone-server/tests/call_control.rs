@@ -776,6 +776,49 @@ async fn a_restarted_server_rings_the_call_that_it_only_saved() {
     assert_eq!(kinds(&control).await, ["incoming", "ringing"]);
 }
 
+#[tokio::test]
+async fn a_reconnected_server_keeps_the_caller_after_a_refused_choice() {
+    let mut home = Home::start().await;
+    home.gateway
+        .refuse(Method::PUT, "destination", StatusCode::SERVICE_UNAVAILABLE);
+    let id = home.offer(LINE, NUMBER);
+    home.next("ringing").await;
+    home.gateway.accept();
+    home.gateway.disconnect();
+    home.until("the server never chose again", |home| {
+        home.gateway.choices(id).len() == 2 || !home.gateway.live(id)
+    })
+    .await;
+    assert!(home.gateway.live(id), "the caller lost the connection");
+    home.gateway.update(id, "connected");
+    assert_eq!(home.next("connected").await.id, id);
+    assert_eq!(
+        kinds(&home.control).await,
+        ["incoming", "ringing", "connected"]
+    );
+}
+
+#[tokio::test]
+async fn a_restarted_server_ends_the_blocked_call_that_it_only_saved() {
+    let gateway = Gateway::start().await;
+    let directory = tempfile::tempdir().unwrap();
+    let id = remembered(&gateway, directory.path()).await;
+    let database = directory.path().join("phone.sqlite");
+    let settings = Settings {
+        rules: [(NUMBER.into(), Rule::Block)].into(),
+        ..Settings::default()
+    };
+    let store = Store::open(&database).await.unwrap();
+    store.set_settings(&settings).await.unwrap();
+    drop(store);
+    let control = connect(&gateway, directory.path(), |_| {}).await;
+    control.wait_ready().await.unwrap();
+    control.shutdown().await;
+    assert!(!gateway.live(id), "a blocked number rings");
+    assert!(gateway.choices(id).is_empty());
+    assert_eq!(kinds(&control).await, ["incoming", "ended"]);
+}
+
 impl Home {
     /// Starts the telephone server again on the same data.
     async fn restart(self, edit: impl FnOnce(&mut Config)) -> Self {
