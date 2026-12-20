@@ -315,7 +315,7 @@ fn converse(
     };
     let limit = talk + Duration::from_secs(10);
     let answering = answering(answerer, &expected);
-    let answerer = network.client(
+    let mut answerer = network.client(
         &format!("{purpose}-answer"),
         address,
         &[],

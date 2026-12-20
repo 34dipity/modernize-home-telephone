@@ -311,17 +311,20 @@ impl Client {
     }
 
     /// Waits for the first counters, which SIPp writes after it binds its address.
-    pub(super) fn await_listening(&self) -> anyhow::Result<()> {
+    pub(super) fn await_listening(&mut self) -> anyhow::Result<()> {
         let [_, log, report] = &self.artifacts;
-        while !report.metadata().is_ok_and(|metadata| metadata.len() > 0) {
+        loop {
+            let ended = self.child.try_wait()?.is_some();
+            if report.metadata().is_ok_and(|metadata| metadata.len() > 0) {
+                return Ok(());
+            }
             ensure!(
-                Instant::now() < self.deadline,
+                !ended && Instant::now() < self.deadline,
                 "SIPp did not start; inspect {}",
                 log.display()
             );
             std::thread::sleep(Duration::from_millis(50));
         }
-        Ok(())
     }
 
     /// Waits for SIPp, calls `observe` meanwhile, and returns the scenario, log, and counters.
@@ -376,9 +379,20 @@ fn telephone(directory: &Path, script: &str) -> Client {
 #[test]
 fn a_telephone_that_starts_late_still_listens() {
     let directory = tempfile::tempdir().unwrap();
-    let telephone = telephone(directory.path(), "sleep 6; echo counters > csv");
+    let mut telephone = telephone(directory.path(), "sleep 6; echo counters > csv");
+    telephone.deadline = Instant::now() + DOCKER_HANGS;
     assert!(telephone.await_listening().is_ok());
     telephone.finish(|| Ok(())).unwrap();
+}
+
+#[cfg(test)]
+#[test]
+fn a_telephone_that_ended_never_delays_the_fixture() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut telephone = telephone(directory.path(), "exit 1");
+    telephone.deadline = Instant::now() + Duration::from_secs(3);
+    assert!(telephone.await_listening().is_err());
+    assert!(Instant::now() < telephone.deadline);
 }
 
 #[cfg(test)]
