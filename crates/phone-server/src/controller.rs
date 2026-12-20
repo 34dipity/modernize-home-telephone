@@ -1,16 +1,11 @@
 const CONTROL_QUEUE_CAPACITY: usize = 128;
 const CONTROL_INITIALIZATION_SECONDS: u64 = 5;
 const MAX_DTMF_DIGITS: usize = 32;
-const MAX_SPEAK_CHARACTERS: usize = 500;
-const MAX_TRANSCRIPT_ITEMS: usize = 256;
-const MAX_TRANSCRIPT_BYTES: usize = 262144;
 
 use crate::{
     config::{Config, valid_number},
     gateway::{Ari, AriEvent, CallRoot, Channel, IngressId},
-    media::{Notice, Purpose, Report},
-    model::{Call, Command, Event, Phase, Recording, Transcript},
-    provider,
+    model::{Call, Command, Event, Phase, Recording},
     store::{Admission, Store},
 };
 use futures_util::StreamExt;
@@ -110,7 +105,6 @@ impl Control {
         let events = store.events.clone();
         let stop = CancellationToken::new();
         let actor_stopped = CancellationToken::new();
-        let (reports, reported) = mpsc::channel(CONTROL_QUEUE_CAPACITY);
         let control = Self {
             store: store.clone(),
             events,
@@ -133,13 +127,12 @@ impl Control {
             counter: 0,
             connected: false,
             key,
-            reports,
             maintenance,
         };
         let actor_stop = stop.clone();
         tokio::spawn(async move {
             let _stopped = actor_stopped.drop_guard();
-            actor.run(receiver, reported, actor_stop).await;
+            actor.run(receiver, actor_stop).await;
         });
         tokio::spawn(drive_events(ari, sender, stop));
         control
@@ -239,7 +232,6 @@ struct Active {
     winner: Option<String>,
     entered: tokio::time::Instant,
     root_link: RootLink,
-    media: Option<provider::Handle>,
     ended_persisted: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -259,16 +251,10 @@ struct Actor {
     line: Line,
     counter: u64,
     key: Option<String>,
-    reports: mpsc::Sender<Report>,
     maintenance: bool,
 }
 impl Actor {
-    async fn run(
-        mut self,
-        mut receiver: mpsc::Receiver<Request>,
-        mut reported: mpsc::Receiver<Report>,
-        stop: CancellationToken,
-    ) {
+    async fn run(mut self, mut receiver: mpsc::Receiver<Request>, stop: CancellationToken) {
         if self.store.recover(now()).await.is_err() {
             tracing::error!(operation = "startup", code = "storage_recovery_failed");
             return;
@@ -278,7 +264,6 @@ impl Actor {
         loop {
             tokio::select! {
                 _ = stop.cancelled() => { let _ = self.end("service_shutdown").await; break; }
-                Some(report) = reported.recv() => { if self.report(report).await.is_err() { let _ = self.end("media_operation_failed").await; } }
                 _ = tick.tick() => { if self.tick().await.is_err() { tracing::warn!(operation="tick", code="call_maintenance_failed"); } }
                 request = receiver.recv() => {
                     match request {
@@ -394,7 +379,6 @@ impl Actor {
             winner: None,
             entered: tokio::time::Instant::now(),
             root_link: RootLink::Ringing,
-            media: None,
             ended_persisted: false,
         });
         let bridge = self
@@ -559,14 +543,12 @@ impl Actor {
                 .get(&active.call.caller)
                 .copied()
                 .unwrap_or_default();
-            match phone_core::plugins::route_with_optional_reception(
-                rule.into(),
-                self.reception_available(),
-            ) {
+            match phone_core::plugins::route_with_optional_reception(rule.into(), false) {
                 Route::Ring => self.ring(false).await,
                 Route::End => self.end("number_blocked").await.map(|_| ()),
-                Route::Screen => self.screen().await,
-                Route::Continue | Route::Voicemail => Err(Failure::InvalidTransition),
+                Route::Screen | Route::Continue | Route::Voicemail => {
+                    Err(Failure::InvalidTransition)
+                }
             }
         };
         if let Err(error) = result {
@@ -595,11 +577,10 @@ impl Actor {
         let root = active.root.clone();
         let bridge = active.bridge.clone();
         let record = active.call.recording == Recording::None
-            && self
-                .config
-                .recording
-                .as_ref()
-                .map_or_else(|| self.reception_available(), |recording| recording.enabled);
+            && self.config.recording.as_ref().map_or_else(
+                || self.transcripts_available(),
+                |recording| recording.enabled,
+            );
         let root_link = active.root_link;
         let capacity = !record
             || crate::recordings::capacity(&self.config, &self.store)
@@ -673,27 +654,7 @@ impl Actor {
         Ok(())
     }
 
-    async fn screen(&mut self) -> Result<(), Failure> {
-        self.answer_and_record().await?;
-        self.transition(Action::Screen, "screening").await?;
-        if let Err(error) = self.start_media(Purpose::Screening).await {
-            let code = match &error {
-                Failure::Internal(cause) => cause
-                    .downcast_ref::<crate::media::StartupFault>()
-                    .map_or_else(|| "media_start_failed".into(), ToString::to_string),
-                _ => "media_start_failed".into(),
-            };
-            if let Some(active) = &mut self.active {
-                tracing::warn!(operation="screening",call_id=%active.call.id,code);
-                active.call.last_error = Some("screening_unavailable".into());
-            }
-            self.ring(false).await?;
-        }
-        Ok(())
-    }
-
     async fn ring(&mut self, browser_only: bool) -> Result<(), Failure> {
-        self.stop_media().await?;
         let active = self.active.as_ref().ok_or(Failure::NotFound)?;
         if active.call.phase != Phase::Ringing {
             self.transition(Action::Ring, "ringing").await?;
@@ -849,9 +810,6 @@ impl Actor {
                 let root = active.root.clone();
                 let bridge = active.bridge.clone();
                 let winner = active.winner.clone().ok_or(Failure::InvalidTransition)?;
-                if action == Action::Hold {
-                    self.stop_media().await?;
-                }
                 let method = if action == Action::Hold {
                     Method::POST
                 } else {
@@ -900,35 +858,10 @@ impl Actor {
                     .await?;
                 Ok(active.call.clone())
             }
-            Command::Speak { text } => {
-                phone_core::Phase::from(active.call.phase)
-                    .apply(Action::Speak)
-                    .map_err(|_| Failure::InvalidTransition)?;
-                if text.trim().is_empty() || text.chars().count() > MAX_SPEAK_CHARACTERS {
-                    return Err(Failure::InvalidInput);
-                }
-                if active.media.is_none() {
-                    self.start_media(Purpose::ReadAloud)
-                        .await
-                        .map_err(|_| Failure::Unavailable)?;
-                }
-                let active = self.active.as_ref().ok_or(Failure::NotFound)?;
-                active
-                    .media
-                    .as_ref()
-                    .ok_or(Failure::Unavailable)?
-                    .commands
-                    .try_send(text)
-                    .map_err(|_| Failure::Busy)?;
-                Ok(active.call.clone())
-            }
         }
     }
 
     async fn end(&mut self, reason: &str) -> Result<Call, Failure> {
-        if (self.stop_media().await).is_err() {
-            tracing::warn!(operation = "controller", code = "media_stop_failed");
-        }
         let active = self.active.as_mut().ok_or(Failure::NotFound)?;
         if active.call.phase != Phase::Ended {
             active.call.phase = phone_core::Phase::from(active.call.phase)
@@ -1016,7 +949,6 @@ impl Actor {
                         .filter(|id| **id != channel.id)
                         .cloned()
                         .collect();
-                    self.stop_media().await?;
                     self.answer_and_record().await?;
                     self.ari
                         .command(
@@ -1100,180 +1032,22 @@ impl Actor {
         match timeout {
             Timeout::None => Ok(()),
             Timeout::Ring => self.ring(false).await,
-            Timeout::Message if !self.reception_available() => {
-                self.end("no_answer").await.map(|_| ())
-            }
-            Timeout::Message => self.voicemail().await,
+            Timeout::Message => self.end("no_answer").await.map(|_| ()),
             Timeout::End => {
                 let reason = if active.call.phase == Phase::Offered {
                     "admission_failed"
-                } else if active.call.direction == "outbound" {
-                    "no_answer"
                 } else {
-                    "voicemail_complete"
+                    "no_answer"
                 };
                 self.end(reason).await.map(|_| ())
             }
         }
     }
 
-    async fn start_media(&mut self, purpose: Purpose) -> Result<(), Failure> {
-        if !self.reception_available() {
-            return Err(Failure::Unavailable);
-        }
-        let active = self.active.as_ref().ok_or(Failure::NotFound)?;
-        let generation = Uuid::new_v4();
-        let channel = format!("{}-media-{generation}", active.bridge);
-        let start = provider::Start {
-            call_id: active.call.id,
-            generation,
-            channel: channel.clone(),
-            bridge: active.bridge.clone(),
-            caller: active.call.caller.clone(),
-            purpose,
-        };
-        self.store.track_resource(&channel).await?;
-        let handle = provider::start(
-            &self.ari,
-            &self.config.ai,
-            self.key.clone(),
-            start,
-            self.reports.clone(),
-        )
-        .await?;
-        self.active.as_mut().ok_or(Failure::NotFound)?.media = Some(handle);
-        Ok(())
-    }
-
-    fn reception_available(&self) -> bool {
+    fn transcripts_available(&self) -> bool {
         cfg!(feature = "plugin-ai")
             && (self.config.ai.provider == "mock"
                 || (self.config.ai.provider == "openai" && self.key.is_some()))
-    }
-
-    async fn stop_media(&mut self) -> Result<(), Failure> {
-        let Some(active) = &mut self.active else {
-            return Ok(());
-        };
-        let Some(media) = active.media.take() else {
-            return Ok(());
-        };
-        let unheard = media.unplayed.borrow().clone();
-        active.call.transcript.retain(|line| {
-            !unheard
-                .iter()
-                .any(|id| line.item_id == format!("{}:{id}", media.generation))
-        });
-        media.stop.cancel();
-        self.ari
-            .command(Method::DELETE, &["channels", &media.channel], &[])
-            .await?;
-        Ok(())
-    }
-
-    async fn report(&mut self, report: Report) -> Result<(), Failure> {
-        let Some(active) = &mut self.active else {
-            return Ok(());
-        };
-        if active.call.id != report.call_id
-            || !active
-                .media
-                .as_ref()
-                .is_some_and(|media| media.generation == report.generation)
-        {
-            return Ok(());
-        }
-        match report.notice {
-            Notice::Transcript {
-                speaker,
-                item_id,
-                text,
-            } => {
-                let item_id = format!("{}:{item_id}", report.generation);
-                if !active
-                    .call
-                    .transcript
-                    .iter()
-                    .any(|line| line.item_id == item_id)
-                    && active.call.transcript.len() < MAX_TRANSCRIPT_ITEMS
-                    && active
-                        .call
-                        .transcript
-                        .iter()
-                        .map(|line| line.text.len())
-                        .sum::<usize>()
-                        .saturating_add(text.len())
-                        <= MAX_TRANSCRIPT_BYTES
-                {
-                    active.call.transcript.push(Transcript {
-                        speaker,
-                        item_id,
-                        text,
-                    });
-                    let call = active.call.clone();
-                    self.publish(&call, "transcript").await?;
-                }
-            }
-            Notice::Truncate { item_id } => {
-                let item_id = format!("{}:{item_id}", report.generation);
-                active
-                    .call
-                    .transcript
-                    .retain(|line| line.item_id != item_id);
-                let call = active.call.clone();
-                self.publish(&call, "transcript").await?;
-            }
-            Notice::Failed => {
-                active.call.last_error = Some("ai_connection_failed".into());
-                if active.call.phase == Phase::Screening {
-                    self.ring(false).await?;
-                } else {
-                    self.stop_media().await?;
-                }
-            }
-            Notice::Route(classification) if active.call.phase == Phase::Screening => {
-                match phone_core::classified_route(classification) {
-                    Route::End => {
-                        self.end("ai_spam").await?;
-                    }
-                    Route::Ring => self.ring(false).await?,
-                    Route::Voicemail => self.voicemail().await?,
-                    Route::Continue => {}
-                    Route::Screen => return Err(Failure::InvalidTransition),
-                }
-            }
-            Notice::Route(_) => {}
-        }
-        Ok(())
-    }
-
-    async fn voicemail(&mut self) -> Result<(), Failure> {
-        self.stop_media().await?;
-        self.answer_and_record().await?;
-        self.transition(Action::RecordMessage, "voicemail").await?;
-        if let Some(active) = &self.active {
-            for id in &active.peers {
-                if (self
-                    .ari
-                    .command(Method::DELETE, &["channels", id], &[])
-                    .await)
-                    .is_err()
-                {
-                    tracing::warn!(
-                        operation = "controller",
-                        code = "media_channel_cleanup_failed"
-                    );
-                }
-            }
-            self.ari
-                .command(
-                    Method::POST,
-                    &["channels", &active.root, "play"],
-                    &[("media", "sound:homephone/voicemail")],
-                )
-                .await?;
-        }
-        Ok(())
     }
 }
 
@@ -1281,7 +1055,6 @@ async fn drive_events(ari: Ari, sender: mpsc::Sender<Request>, stop: Cancellatio
     loop {
         let connection = tokio::select! { _ = stop.cancelled() => break, result = ari.connect_events() => result };
         if let Ok(mut socket) = connection {
-            ari.reset_events();
             if sender.send(Request::Connection(true)).await.is_err() {
                 break;
             }
@@ -1291,7 +1064,7 @@ async fn drive_events(ari: Ari, sender: mpsc::Sender<Request>, stop: Cancellatio
                     Some(Ok(tokio_tungstenite::tungstenite::Message::Text(text))) => {
                         match serde_json::from_str::<AriEvent>(&text) {
                             Ok(event) => {
-                                if ari.observe(&event).is_err() {
+                                if event.validate().is_err() {
                                     break;
                                 }
                                 if matches!(
@@ -1316,7 +1089,6 @@ async fn drive_events(ari: Ari, sender: mpsc::Sender<Request>, stop: Cancellatio
                 }
             }
         }
-        ari.reset_events();
         if sender.send(Request::Connection(false)).await.is_err() {
             break;
         }

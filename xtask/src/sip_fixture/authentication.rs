@@ -12,7 +12,7 @@ const CALLER: &str = "0312345678";
 // The gateway ends an answered call when no ACK arrives within 64 times the first retransmission delay.
 const ACKNOWLEDGMENT_WAIT: Duration = Duration::from_secs(32);
 const TALK: Duration = Duration::from_secs(35);
-const HANDSET_ANSWER: &str = r#"<?xml version="1.0"?><scenario name="Handset answer">
+pub(super) const HANDSET_ANSWER: &str = r#"<?xml version="1.0"?><scenario name="Handset answer">
 <recv request="INVITE"/>
 <send><![CDATA[
 SIP/2.0 180 Ringing

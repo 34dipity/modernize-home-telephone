@@ -43,8 +43,7 @@ A connected state doesn't establish that a person answered or that audio worked.
 End separate calls from each side, verify that `FXO` returns to idle, and place another call.
 Exercise handset and browser outgoing calls to an ordinary test destination and verify `DTMF` with a destination that reports the received digits.
 
-For an enabled AI plugin with authorized paid provider calls, check the announcement, voicemail playback, saved recording, transcript, and summary.
-The default policy disconnects both spam and suspected spam, so inspect false positives during acceptance.
+For an enabled AI plugin with authorized paid provider calls, check the saved recording, transcript, and summary.
 Status reports whether the AI configuration contains credentials.
 Paid provider readiness requires an observed connection.
 With browser notifications configured, observe actual Web Push delivery through the browser's push service.

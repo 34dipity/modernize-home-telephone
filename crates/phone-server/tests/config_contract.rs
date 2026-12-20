@@ -142,6 +142,7 @@ fn ntfy_configuration_refuses_ambiguous_origins_topics_and_secret_names() {
         assert!(config.validate().is_ok());
         config.mode = Mode::Production;
         config.ai.provider = "openai".into();
+        config.ai.reception = Some(false);
         config.public_origin = "https://phone.example.ts.net".into();
         assert!(config.validate().is_err());
     }
@@ -170,11 +171,34 @@ fn production_rejects_mock_ai_and_untrusted_http_access() {
         "disabled"
     }
     .into();
+    config.ai.reception = Some(false);
     config.public_origin = "https://phone.example.ts.net".into();
     assert!(config.validate().is_ok());
     config.ai.provider = "disabled".into();
     config.listen = "0.0.0.0:8787".parse().unwrap();
     assert!(config.validate().is_err());
+}
+
+#[cfg(feature = "plugin-ai")]
+#[test]
+fn settings_that_ask_for_the_ai_reception_are_refused_with_the_setting_to_change() {
+    for (settings, refused) in [
+        ("provider = 'openai'", true),
+        ("provider = 'openai'\nreception = true", true),
+        ("provider = 'mock'\nreception = true", true),
+        ("provider = 'disabled'\nreception = true", true),
+        ("provider = 'openai'\nreception = false", false),
+        ("provider = 'mock'", false),
+        ("provider = 'disabled'", false),
+    ] {
+        let config: Config = toml::from_str(&format!("[ai]\n{settings}\n")).unwrap();
+        let error = config.validate().err().map(|error| error.to_string());
+        assert_eq!(
+            error.as_deref(),
+            refused.then_some("the telephone no longer answers calls with the AI reception; set ai.reception to false to keep transcripts and summaries"),
+            "{settings}"
+        );
+    }
 }
 
 #[test]

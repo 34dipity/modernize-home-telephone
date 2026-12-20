@@ -47,3 +47,30 @@ test("NAS retention stays manual and the quota describes temporary local storage
 	).not.toBeInTheDocument();
 	load.mockRestore();
 });
+
+test("a number rings the household or is refused, and an earlier AI rule reads as ringing", async (): Promise<void> => {
+	const load = vi.spyOn(phoneStore, "settings").mockResolvedValue({
+		rules: { "0775511234": "screen" },
+		retention_days: 30,
+		recording_limit_bytes: 4294967296,
+		webhook_url: null,
+	});
+	const view = render(
+		<Preferences
+			status={null}
+			busy={false}
+			perform={async (operation): Promise<void> => {
+				await operation();
+			}}
+		/>,
+	);
+	fireEvent.click(screen.getByRole("button", { name: "設定を読み込む" }));
+	const choice = await screen.findByLabelText("応答方法");
+	expect(choice).toHaveDisplayValue("電話機を呼び出す");
+	expect(
+		screen.getAllByRole("option").map((option) => option.textContent),
+	).toEqual(["電話機を呼び出す", "着信を拒否する"]);
+	expect(screen.getByText("0775511234 · 直接呼び出す")).toBeInTheDocument();
+	expect(view.container).not.toHaveTextContent("AI");
+	load.mockRestore();
+});

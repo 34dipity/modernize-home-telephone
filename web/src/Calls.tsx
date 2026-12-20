@@ -27,9 +27,7 @@ export function Calls({
 	perform: Perform;
 }): ReactElement {
 	const [number, setNumber] = useState("");
-	const [spoken, setSpoken] = useState("");
 	const [digits, setDigits] = useState("");
-	const [scenario, setScenario] = useState("human");
 	const active = workspace.calls.find((call) => call.phase !== "ended");
 	const available = phone.phase === "ready";
 	const command = (action: "hangup" | "hold" | "resume"): void => {
@@ -162,7 +160,7 @@ export function Calls({
 						{active.direction === "inbound" ? "着信" : "発信"}
 					</p>
 					<div className="actions">
-						{(active.phase === "screening" || active.phase === "ringing") && (
+						{active.phase === "ringing" && (
 							<button
 								type="button"
 								disabled={busy || !available}
@@ -203,32 +201,6 @@ export function Calls({
 							電話を切る
 						</button>
 					</div>
-					{(active.phase === "screening" || active.phase === "connected") && (
-						<form
-							onSubmit={(event: FormEvent): void => {
-								event.preventDefault();
-								void perform(async () => {
-									await phoneStore.command(active.id, {
-										action: "speak",
-										text: spoken,
-									});
-									setSpoken("");
-								});
-							}}
-						>
-							<label htmlFor="spoken-text">相手へ読み上げる文章</label>
-							<textarea
-								id="spoken-text"
-								maxLength={500}
-								required
-								value={spoken}
-								onChange={(event): void => setSpoken(event.target.value)}
-							/>
-							<button disabled={busy || !spoken.trim()} type="submit">
-								文章を読み上げる
-							</button>
-						</form>
-					)}
 					{active.phase === "connected" && (
 						<form
 							onSubmit={(event: FormEvent): void => {
@@ -265,25 +237,13 @@ export function Calls({
 			{workspace.status?.mode === "lab" && (
 				<details className="lab">
 					<summary>仮想回線で試す</summary>
-					<p>外部の電話回線と有料APIを使わず、着信とAI判定を確認できます。</p>
+					<p>外部の電話回線と有料APIを使わず、着信を確認できます。</p>
 					<form
 						onSubmit={(event: FormEvent): void => {
 							event.preventDefault();
-							void perform(() => phoneStore.labIncoming(scenario));
+							void perform(() => phoneStore.labIncoming("human"));
 						}}
 					>
-						<label htmlFor="scenario">着信の種類</label>
-						<select
-							id="scenario"
-							value={scenario}
-							onChange={(event): void => setScenario(event.target.value)}
-						>
-							<option value="human">住人への取り次ぎ</option>
-							<option value="spam">迷惑電話</option>
-							<option value="suspected_spam">迷惑電話の疑い</option>
-							<option value="message">伝言を残す</option>
-							<option value="silent">無応答</option>
-						</select>
 						<button
 							type="submit"
 							disabled={busy || !!active || !workspace.status.gateway_ready}

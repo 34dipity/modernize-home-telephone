@@ -1621,19 +1621,12 @@ name = "phone-plugin-ai"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
  "futures-util",
  "phone-core",
  "reqwest",
  "serde",
  "serde_json",
- "thiserror",
- "tokio",
- "tokio-tungstenite 0.30.0",
- "tokio-util",
- "tracing",
  "url",
- "uuid",
 ]
 
 [[package]]

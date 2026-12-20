@@ -22,7 +22,6 @@ async fn setup_with_faults(
 
 type Requests = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 
-#[cfg_attr(not(feature = "plugin-ai"), allow(dead_code))]
 #[derive(Clone, Copy)]
 enum CleanupFault {
     Recording,
@@ -356,6 +355,12 @@ async fn explicit_recording_captures_ordinary_calls_without_ai_or_provider_media
     control.shutdown().await;
     task.abort();
     let requests = requests.lock().unwrap();
+    let stop = format!("/ari/recordings/live/hp-{}/stop", call.id);
+    let stopped = requests.iter().position(|path| path == &stop);
+    let deleted = requests
+        .iter()
+        .position(|path| path == "/ari/channels/recorded-handset");
+    assert!(stopped.is_some() && stopped < deleted);
     assert_eq!(
         requests
             .iter()
@@ -413,6 +418,37 @@ async fn ai_off_rings_unknown_callers_without_answering_recording_or_voicemail()
             || path.ends_with("/play")
             || path.ends_with("/externalMedia")),
         "{requests:?}"
+    );
+}
+
+#[tokio::test]
+async fn configured_transcripts_leave_an_unanswered_call_to_the_household() {
+    let (control, task, _root, requests) = setup_with_provider(Default::default(), "mock", 1).await;
+    let call = control
+        .offer(channel("screened-inbound"), "inbound".into())
+        .await
+        .unwrap();
+    assert_eq!(call.phase, Phase::Ringing);
+    let saved = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let saved = control.store.get(call.id).await.unwrap().unwrap();
+            if saved.phase == Phase::Ended {
+                break saved;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    control.shutdown().await;
+    task.abort();
+    assert_eq!(saved.reason.as_deref(), Some("no_answer"));
+    assert!(
+        !requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|path| path.ends_with("/answer") || path.ends_with("/play"))
     );
 }
 
@@ -977,43 +1013,6 @@ async fn valid_peer_replays_preserve_ringing_and_connected_calls() {
 }
 
 #[tokio::test]
-async fn unavailable_read_aloud_tracks_no_media_channel() {
-    let (control, task, _directory, requests, frames) = setup_replay_events().await;
-    let root = channel("read-aloud-root");
-    let call = control.offer(root.clone(), "inbound".into()).await.unwrap();
-    let peers: Vec<_> = control
-        .store
-        .resources()
-        .await
-        .unwrap()
-        .into_iter()
-        .filter(|id| id != &root.id)
-        .collect();
-    frames.send(endpoint_event(&peers[0], call.id)).unwrap();
-    let connected =
-        gateway_event_barrier(&control, &frames, &requests, &root, "read-aloud-connected").await;
-    assert_eq!(connected.phase, Phase::Connected);
-    let tracked = control.store.resources().await.unwrap();
-    for _ in 0..3 {
-        assert!(
-            control
-                .command(
-                    call.id,
-                    Command::Speak {
-                        text: "読み上げ".into()
-                    }
-                )
-                .await
-                .is_err()
-        );
-    }
-    let after = control.store.resources().await.unwrap();
-    control.shutdown().await;
-    task.abort();
-    assert_eq!(after, tracked);
-}
-
-#[tokio::test]
 async fn endpoint_replays_preserve_the_winner_and_discard_late_losers() {
     let (control, task, _directory, requests, frames) = setup_replay_events().await;
     let root = channel("endpoint-replay-root");
@@ -1416,36 +1415,20 @@ async fn quarantined_calls_keep_their_deadline_and_end_once() {
     task.abort();
 }
 
-#[cfg(feature = "plugin-ai")]
 #[tokio::test]
-async fn ringing_deadlines_select_reception_and_outgoing_no_answer() {
+async fn unanswered_calls_end_without_a_message_in_both_directions() {
     for direction in ["inbound", "outbound"] {
         let (control, task, _directory, requests) =
             setup_with_provider(Default::default(), "mock", 1).await;
         let call = control
-            .offer(channel("reception-deadline"), direction.into())
+            .offer(channel("ringing-deadline"), direction.into())
             .await
             .unwrap();
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        let saved = tokio::time::timeout(std::time::Duration::from_secs(5), async {
             loop {
-                let events = control.store.events_after(0).await.unwrap();
-                if direction == "inbound" {
-                    if events.iter().any(|event| {
-                        event.call.as_ref().is_some_and(|saved| {
-                            saved.id == call.id && saved.phase == Phase::Voicemail
-                        })
-                    }) {
-                        break;
-                    }
-                } else {
-                    let saved = control.store.get(call.id).await.unwrap().unwrap();
-                    if saved.phase == Phase::Ended {
-                        assert_eq!(saved.reason.as_deref(), Some("no_answer"));
-                        assert!(!events.iter().any(|event| event.call.as_ref().is_some_and(
-                            |saved| saved.id == call.id && saved.phase == Phase::Voicemail
-                        )));
-                        break;
-                    }
+                let saved = control.store.get(call.id).await.unwrap().unwrap();
+                if saved.phase == Phase::Ended {
+                    break saved;
                 }
                 tokio::task::yield_now().await;
             }
@@ -1454,22 +1437,12 @@ async fn ringing_deadlines_select_reception_and_outgoing_no_answer() {
         .unwrap();
         control.shutdown().await;
         task.abort();
-        let observed = requests.lock().unwrap();
+        assert_eq!(saved.reason.as_deref(), Some("no_answer"), "{direction}");
         let stop = format!("/ari/recordings/live/hp-{}/stop", call.id);
-        if direction == "inbound" {
-            let stopped = observed.iter().position(|path| path == &stop).unwrap();
-            let deleted = observed
-                .iter()
-                .position(|path| path == "/ari/channels/reception-deadline")
-                .unwrap();
-            assert!(stopped < deleted);
-        } else {
-            assert!(!observed.contains(&stop));
-        }
+        assert!(!requests.lock().unwrap().contains(&stop), "{direction}");
     }
 }
 
-#[cfg(feature = "plugin-ai")]
 #[tokio::test]
 async fn each_cleanup_failure_retains_ownership_until_retry_succeeds() {
     for fault in [
@@ -1477,20 +1450,40 @@ async fn each_cleanup_failure_retains_ownership_until_retry_succeeds() {
         CleanupFault::Channel,
         CleanupFault::Bridge,
     ] {
-        let state: GatewayStateHandle = Default::default();
-        let (control, task, _directory, _requests) =
-            setup_with_gateway_state(Default::default(), "mock", 1, None, state.clone()).await;
-        let call = control
-            .offer(channel("isolated-cleanup"), "inbound".into())
-            .await
-            .unwrap();
+        let state = std::sync::Arc::new(std::sync::Mutex::new(GatewayState {
+            recording: true,
+            ..GatewayState::default()
+        }));
+        let (frames, _) = tokio::sync::broadcast::channel::<String>(16);
+        let (control, task, _directory, requests) = setup_with_gateway_state(
+            Default::default(),
+            "disabled",
+            30,
+            Some(frames.clone()),
+            state.clone(),
+        )
+        .await;
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            while control.store.get(call.id).await.unwrap().unwrap().phase != Phase::Voicemail {
+            while frames.receiver_count() == 0 {
                 tokio::task::yield_now().await;
             }
         })
         .await
         .unwrap();
+        let root = channel("isolated-cleanup");
+        let call = control.offer(root.clone(), "inbound".into()).await.unwrap();
+        let peer = control
+            .store
+            .resources()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|id| id.ends_with("-peer-0"))
+            .unwrap();
+        frames.send(endpoint_event(&peer, call.id)).unwrap();
+        let connected =
+            gateway_event_barrier(&control, &frames, &requests, &root, "cleanup-connected").await;
+        assert_eq!(connected.recording, phone_server::model::Recording::Pending);
         state.lock().unwrap().cleanup_fault = Some(fault);
         assert!(control.command(call.id, Command::Hangup).await.is_err());
         assert!(control.store.owns_line(call.id));

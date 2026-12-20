@@ -1,6 +1,5 @@
 const MAX_CHANNEL_ID_BYTES: usize = 256;
 const MAX_CREATION_TIME_BYTES: usize = 64;
-const MAX_LIVE_CHANNELS: usize = 128;
 const ARI_COMMAND_TIMEOUT_SECONDS: u64 = 3;
 const MAX_ARI_RESPONSE_BYTES: usize = 1048576;
 const WEBSOCKET_CONNECT_SECONDS: u64 = 5;
@@ -23,7 +22,6 @@ pub struct Ari {
     config: AriConfig,
     password: String,
     client: reqwest::Client,
-    stasis: tokio::sync::watch::Sender<std::collections::BTreeSet<String>>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -121,9 +119,15 @@ pub enum AriEvent {
     #[serde(other)]
     Other,
 }
-#[derive(Deserialize)]
-pub struct Variable {
-    pub value: String,
+impl AriEvent {
+    pub fn validate(&self) -> anyhow::Result<()> {
+        match self {
+            Self::StasisStart { channel, .. }
+            | Self::StasisEnd { channel }
+            | Self::ChannelDestroyed { channel } => validate_channel_id(&channel.id),
+            Self::ChannelStateChange { .. } | Self::Other => Ok(()),
+        }
+    }
 }
 
 pub(crate) fn validate_channel_id(id: &str) -> anyhow::Result<()> {
@@ -136,51 +140,10 @@ pub(crate) fn validate_channel_id(id: &str) -> anyhow::Result<()> {
 }
 
 impl Ari {
-    pub fn observe(&self, event: &AriEvent) -> anyhow::Result<()> {
-        if let AriEvent::StasisStart { channel, .. }
-        | AriEvent::StasisEnd { channel }
-        | AriEvent::ChannelDestroyed { channel } = event
-        {
-            validate_channel_id(&channel.id)?;
-        }
-        let mut overflow = false;
-        self.stasis.send_modify(|channels| match event {
-            AriEvent::StasisStart { channel, .. } => {
-                if channels.len() >= MAX_LIVE_CHANNELS && !channels.contains(&channel.id) {
-                    overflow = true;
-                } else {
-                    channels.insert(channel.id.clone());
-                }
-            }
-            AriEvent::StasisEnd { channel } | AriEvent::ChannelDestroyed { channel } => {
-                channels.remove(&channel.id);
-            }
-            AriEvent::ChannelStateChange { .. } | AriEvent::Other => {}
-        });
-        ensure!(!overflow, "Stasis channel inventory exceeded its bound");
-        Ok(())
-    }
-    pub fn reset_events(&self) {
-        self.stasis.send_replace(Default::default());
-    }
-    pub async fn wait_for_stasis(&self, id: &str) -> anyhow::Result<()> {
-        let mut channels = self.stasis.subscribe();
-        tokio::time::timeout(
-            std::time::Duration::from_secs(ARI_COMMAND_TIMEOUT_SECONDS),
-            async {
-                while !channels.borrow_and_update().contains(id) {
-                    channels.changed().await?;
-                }
-                Ok::<_, anyhow::Error>(())
-            },
-        )
-        .await?
-    }
     pub fn new(config: AriConfig, password: String) -> anyhow::Result<Self> {
         Ok(Self {
             config,
             password,
-            stasis: tokio::sync::watch::channel(Default::default()).0,
             client: reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(ARI_COMMAND_TIMEOUT_SECONDS))
                 .redirect(reqwest::redirect::Policy::none())
@@ -294,16 +257,6 @@ impl Ari {
         let mut url = self.resource(&["events"])?;
         url.query_pairs_mut()
             .append_pair("app", &self.config.application);
-        self.socket(url, None).await
-    }
-
-    pub async fn connect_media(&self, connection: &str) -> anyhow::Result<Socket> {
-        ensure!(
-            uuid::Uuid::parse_str(connection).is_ok(),
-            "invalid media connection identity"
-        );
-        let mut url = url::Url::parse(&self.config.url)?;
-        url.set_path(&format!("/media/{connection}"));
         self.socket(url, None).await
     }
 

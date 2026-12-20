@@ -280,10 +280,10 @@ enforcement = "A real WebSocket peer sends the exact bound and one byte beyond i
 
 [[cases]]
 source = "crates/phone-server/tests/gateway_contract.rs"
-test = "channel_readiness_bounds_identifiers_and_live_channel_inventory"
-invariant = "Gateway readiness tracks only bounded nonempty channel identifiers and at most 128 live channels."
-previous_gap = "Readiness tests used one valid channel and did not cover unbounded event identifiers or inventory growth."
-enforcement = "Invalid identifiers and a 129th distinct channel are refused, while duplicate events and reset permit legitimate progress."
+test = "gateway_events_refuse_unbounded_channel_identifiers"
+invariant = "Gateway events carry only bounded nonempty channel identifiers without control characters."
+previous_gap = "Event tests used one valid channel and did not cover unbounded identifiers."
+enforcement = "Empty, oversized, and multiline identifiers are refused, while an identifier at the bound is accepted."
 
 [[cases]]
 source = "xtask/tests/update_flow.rs"
@@ -300,32 +300,11 @@ previous_gap = "Metadata writers relied on a parent directory left by an earlier
 enforcement = "A fresh nested receipt path must be created, while a conflicting directory retains its original contents and no partial metadata file."
 
 [[cases]]
-source = "crates/phone-server/tests/gateway_readiness_faults.rs"
-test = "external_media_waits_for_its_own_stasis_event_before_bridge_attachment"
-invariant = "An external media channel cannot be attached before its own StasisStart event."
-previous_gap = "The gateway fixture treated the successful create response as readiness and never delayed entry into the Stasis application."
-enforcement = "A delayed Stasis event makes premature attachment fail, an unrelated channel cannot release the wait, and a separate watch contract checks exact channel identity and disconnect reset."
-
-[[cases]]
 source = "crates/phone-server/tests/postcall_faults.rs"
 test = "successful_recording_jobs_preserve_call_faults_and_clear_only_their_own_errors"
 invariant = "Successful background work cannot erase a fault from a different call operation."
 previous_gap = "One generic error field was cleared by every successful job, hiding the failure that ended AI screening."
 enforcement = "Successful capture and processing preserve AI and unknown call faults while clearing only the two job error codes they own."
-
-[[cases]]
-source = "crates/phone-server/tests/media_faults.rs"
-test = "backpressure_defers_output_until_xon_and_cancellation_discards_late_audio"
-invariant = "Paused or cancelled media cannot escape to the caller."
-previous_gap = "Playback mark arithmetic did not exercise transport backpressure and late provider frames."
-enforcement = "Causal input barriers bracket XOFF, XON, interruption, and late audio on real duplex WebSocket streams."
-
-[[cases]]
-source = "crates/phone-server/tests/media_faults.rs"
-test = "unsupported_formats_and_excess_startup_audio_fail_before_unbounded_buffering"
-invariant = "Only the declared PCMU framing is accepted, and provider startup cannot grow an unbounded input queue."
-previous_gap = "The media contract fixture always negotiated the supported format and completed provider startup."
-enforcement = "Wrong codecs, frame sizes, packet times, and a queue overflow before provider readiness must terminate the bridge with the intended error."
 
 [[cases]]
 source = "crates/phone-server/tests/admission_faults.rs"
@@ -710,13 +689,6 @@ test = "ai_off_never_sends_preserved_recordings_to_a_provider"
 invariant = "AI off prevents cloud inference for preserved recordings even when a credential exists."
 previous_gap = "The inference worker treated every non-mock provider as OpenAI."
 enforcement = "A real HTTP observer must see no request, completion must succeed, and the preserved audio bytes must remain intact."
-
-[[cases]]
-source = "crates/phone-server/tests/provider_off.rs"
-test = "ai_off_refuses_media_before_any_request_even_with_credentials"
-invariant = "AI off refuses a media session before an external effect."
-previous_gap = "Any present key admitted media creation regardless of provider selection."
-enforcement = "A real HTTP observer must remain empty when the media entry point receives synthetic credentials with AI off."
 
 [[cases]]
 source = "crates/phone-server/tests/secrets_contract.rs"
@@ -1236,17 +1208,10 @@ enforcement = "Fail a rejected channel cleanup during a ringing call, then reque
 
 [[cases]]
 source = "crates/phone-server/tests/controller_contract.rs"
-test = "unavailable_read_aloud_tracks_no_media_channel"
-invariant = "Read-aloud without an available provider records no media channel."
-previous_gap = "Each refused read-aloud request left a tracked channel that hangup then tried to delete."
-enforcement = "Repeat read-aloud on a connected call with AI off and compare the tracked resources."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "ringing_deadlines_select_reception_and_outgoing_no_answer"
-invariant = "Available reception handles unanswered incoming calls while outgoing calls end without voicemail."
-previous_gap = "Deadline tests covered disabled reception without distinguishing the outgoing terminal reason."
-enforcement = "Use short controller deadlines with the mock provider, require incoming voicemail and capture stop before channel deletion, and require outgoing no-answer without voicemail or capture stop."
+test = "unanswered_calls_end_without_a_message_in_both_directions"
+invariant = "An unanswered call ends without a recorded message in both directions, even with transcripts configured."
+previous_gap = "Configured transcripts also selected the AI reception, which answered the line after the ringing deadline."
+enforcement = "Use short controller deadlines with the mock provider, and require the no-answer reason without a capture stop for incoming and outgoing calls."
 
 [[cases]]
 source = "crates/phone-server/tests/controller_contract.rs"
@@ -1274,7 +1239,7 @@ source = "crates/phone-server/tests/controller_contract.rs"
 test = "explicit_recording_captures_ordinary_calls_without_ai_or_provider_media"
 invariant = "Explicit recording operates independently of AI reception after endpoint answer."
 previous_gap = "The recording guard required AI reception, so ordinary calls with AI off never started capture."
-enforcement = "An answered endpoint must start exactly one recording without provider media or announcement playback."
+enforcement = "An answered endpoint must start exactly one recording without provider media or announcement playback, and its capture must stop before channel deletion."
 
 [[cases]]
 source = "crates/phone-server/tests/manual_retention.rs"

@@ -634,24 +634,6 @@
                 "type": "string"
               }
             }
-          },
-          {
-            "type": "object",
-            "required": [
-              "text",
-              "action"
-            ],
-            "properties": {
-              "action": {
-                "type": "string",
-                "enum": [
-                  "speak"
-                ]
-              },
-              "text": {
-                "type": "string"
-              }
-            }
           }
         ]
       },

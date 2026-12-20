@@ -58,3 +58,33 @@ fn administration_uses_only_loopback_and_authenticates_without_a_browser_origin(
         .is_err()
     );
 }
+
+#[test]
+fn a_lab_call_ends_through_its_own_command_address() {
+    let call = uuid::Uuid::from_u128(7);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+            .unwrap();
+        let request = String::from_utf8(support::read_request(&mut socket)).unwrap();
+        socket
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+            .unwrap();
+        request
+    });
+    let client = Client {
+        address,
+        token: "fixture-token".into(),
+    };
+    assert_eq!(client.request(Operation::Hangup(call)).unwrap().status, 200);
+    let request = server.join().unwrap();
+    let (head, body) = request.split_once("\r\n\r\n").unwrap();
+    assert!(head.starts_with(&format!("POST /api/calls/{call}/commands HTTP/1.1\r\n")));
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(body).unwrap(),
+        serde_json::json!({"action":"hangup"})
+    );
+}

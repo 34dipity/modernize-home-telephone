@@ -2,7 +2,7 @@
 
 ## Start with the software lab
 
-The project implements call screening, browser calling, recording, history, and recovery around an HT813 analog gateway.
+The project implements number rules, browser calling, recording, history, and recovery around an HT813 analog gateway.
 Physical HT813 interoperability and Raspberry Pi startup still need the [hardware acceptance procedure](docs/hardware-acceptance.md).
 Use the deterministic mock provider for development.
 Normal checks need no telephone line, vendor archive, cloud credentials, or owner-specific tools.

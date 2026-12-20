@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { type APIRequestContext, expect, type Page } from "@playwright/test";
 import { peakToneRatio, tonePower, wavSamples } from "../signals";
 import { test } from "./raw-audio";
-import { calls, command, incoming } from "./support";
+import { calls, command, incoming, recordedCall } from "./support";
 
 test("the synthetic microphone disables voice processing", async ({
 	page,
@@ -162,23 +162,7 @@ test("the workspace is accessible, monochrome, and fits a narrow screen with rec
 	page,
 	request,
 }): Promise<void> => {
-	const id = await incoming(request, "silent");
-	await expect
-		.poll(
-			async (): Promise<string | undefined> =>
-				(await calls(request)).find((call): boolean => call.id === id)?.phase,
-		)
-		.toBe("screening");
-	await command(request, id, "hangup");
-	await expect
-		.poll(
-			async (): Promise<string | undefined> =>
-				(await calls(request)).find((call): boolean => call.id === id)
-					?.recording.status,
-			{ timeout: 10000 },
-		)
-		.toBe("available");
-	await page.goto("/");
+	await recordedCall(page, request);
 	await expect(page.getByRole("status", { name: "接続状態" })).toContainText(
 		"接続済み",
 	);
@@ -220,7 +204,7 @@ test("the workspace is accessible, monochrome, and fits a narrow screen with rec
 	});
 });
 
-test("real WebRTC carries known audio through takeover, hold, read aloud, and the saved recording", async ({
+test("real WebRTC carries known audio through an answered call, hold, and the saved recording", async ({
 	page,
 	request,
 }): Promise<void> => {
@@ -234,9 +218,9 @@ test("real WebRTC carries known audio through takeover, hold, read aloud, and th
 	await expect(
 		page.getByText("ブラウザーで応答できます。", { exact: true }),
 	).toBeVisible();
-	const id = await incoming(request, "silent");
-	await expect(page.locator(".active-call")).toContainText("AI受付中");
-	await page.getByRole("button", { name: "ブラウザーへ引き継ぐ" }).click();
+	const id = await incoming(request, "human");
+	await expect(page.locator(".active-call")).toContainText("呼び出し中");
+	await page.getByRole("button", { name: "応答する", exact: true }).click();
 	await expect(page.locator(".active-call")).toContainText("通話中");
 	await expect(
 		page.getByText("マイクと音声を接続しています。", { exact: true }),
@@ -260,15 +244,10 @@ test("real WebRTC carries known audio through takeover, hold, read aloud, and th
 	await hear(page, 500);
 	await page.getByLabel("プッシュ信号", { exact: true }).fill("123#");
 	await page.getByRole("button", { name: "プッシュ信号を送る" }).click();
-	await page.getByLabel("相手へ読み上げる文章").fill("試験通話です。");
-	await page
-		.getByRole("button", { name: "文章を読み上げる", exact: true })
-		.click();
 	await expect(page.getByRole("alert")).toHaveCount(0);
-	await hear(page, 1000);
 	await page.getByRole("button", { name: "電話を切る", exact: true }).click();
 	await expect(page.locator(".active-call")).toHaveCount(0);
-	await recordedTones(request, id, [400, 500, 1000]);
+	await recordedTones(request, id, [400, 500]);
 	await page
 		.getByRole("button", { name: "ブラウザー通話を無効にする", exact: true })
 		.click();
@@ -329,24 +308,3 @@ test("outgoing WebRTC completes a SIPp dialog and returns the browser audio thro
 		.getByRole("button", { name: "ブラウザー通話を無効にする", exact: true })
 		.click();
 });
-
-for (const scenario of ["spam", "suspected_spam"]) {
-	test(`${scenario} is disconnected and recorded without a paid provider`, async ({
-		request,
-	}): Promise<void> => {
-		const id = await incoming(request, scenario);
-		await expect
-			.poll(
-				async (): Promise<boolean> =>
-					(await calls(request)).some(
-						(call): boolean =>
-							call.id === id &&
-							call.reason === "ai_spam" &&
-							call.recording.status === "available" &&
-							call.processing === "complete",
-					),
-				{ timeout: 15000 },
-			)
-			.toBe(true);
-	});
-}

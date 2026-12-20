@@ -52,6 +52,8 @@ pub struct Ari {
 #[serde(default, deny_unknown_fields)]
 pub struct Ai {
     pub provider: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reception: Option<bool>,
     pub key_env: String,
     pub realtime_model: String,
     pub transcription_model: String,
@@ -180,6 +182,7 @@ impl Default for Ai {
                 "disabled"
             }
             .into(),
+            reception: None,
             key_env: "OPENAI_API_KEY".into(),
             realtime_model: "gpt-realtime-2.1".into(),
             transcription_model: "gpt-transcribe".into(),
@@ -270,6 +273,10 @@ impl Config {
         ensure!(
             self.ai.provider == "disabled" || cfg!(feature = "plugin-ai"),
             "AI plugin is not installed"
+        );
+        ensure!(
+            !self.ai.reception.unwrap_or(self.ai.provider == "openai"),
+            "the telephone no longer answers calls with the AI reception; set ai.reception to false to keep transcripts and summaries"
         );
         ensure!(
             self.notifications.ntfy.is_none() || cfg!(feature = "plugin-ntfy"),

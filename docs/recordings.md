@@ -1,6 +1,6 @@
 # Record calls on a NAS
 
-Explicit call recording captures answered inbound and outbound handset calls while AI reception remains off.
+Explicit call recording captures answered inbound and outbound handset calls without an AI provider.
 The NAS plugin uses encrypted Server Message Block (SMB) 3 sessions and requires an existing writable share.
 The app doesn't mount the share over its local data directory.
 Ordinary calls continue when NAS credentials, network access, or storage become unavailable.
