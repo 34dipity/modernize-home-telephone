@@ -30,18 +30,25 @@ fn restore_relocates_the_recording_spool_and_preserves_the_nas_identity() {
     );
 }
 
-/// An installation whose server answers each request with the same response.
-fn served(directory: &std::path::Path, schema: u32, response: &'static str) {
+/// An installation whose server answers each request with the same response, and reports each body.
+fn served(
+    directory: &std::path::Path,
+    schema: u32,
+    response: &'static str,
+) -> std::sync::mpsc::Receiver<String> {
     use std::io::Write;
     for child in ["config", "run", "spool"] {
         std::fs::create_dir_all(directory.join(child)).unwrap();
     }
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
+    let (sender, requests) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for socket in listener.incoming() {
             let mut socket = socket.unwrap();
-            support::read_request(&mut socket);
+            let request = String::from_utf8(support::read_request(&mut socket)).unwrap();
+            let (_, body) = request.split_once("\r\n\r\n").unwrap();
+            let _ = sender.send(body.to_owned());
             socket.write_all(response.as_bytes()).unwrap();
         }
     });
@@ -66,6 +73,29 @@ fn served(directory: &std::path::Path, schema: u32, response: &'static str) {
     };
     let release = serde_json::to_vec(&release).unwrap();
     std::fs::write(directory.join("config/images.json"), release).unwrap();
+    requests
+}
+
+#[test]
+fn every_release_understands_the_refusal_before_its_stop() {
+    const DONE: &str = "HTTP/1.1 204 Done\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    // The server of an earlier release refuses calls during each maintenance.
+    let closing = serde_json::json!({"enabled": true, "refuse_calls": true});
+    for (schema, expected) in [
+        (1, serde_json::json!({"enabled": true})),
+        (2, serde_json::json!({"enabled": true})),
+        (3, closing),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().canonicalize().unwrap();
+        let requests = served(&directory, schema, DONE);
+        let installation = xtask::manager::Installation::open(&directory).unwrap();
+        installation.refuse_calls().unwrap();
+        let body = requests.recv().unwrap();
+        let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body, expected, "schema {schema}");
+        assert!(directory.join("run/homephone-maintenance").is_file());
+    }
 }
 
 #[test]

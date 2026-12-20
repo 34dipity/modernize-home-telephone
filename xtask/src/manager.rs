@@ -373,7 +373,24 @@ impl Installation {
         }
         self.health().context("service did not become ready")
     }
+    /// Enters maintenance, and keeps each new call away from the gateway that stops next.
+    /// The server of an earlier release refuses calls during each maintenance.
+    pub fn refuse_calls(&self) -> anyhow::Result<()> {
+        self.serve(if self.release.schema == CALL_RELEASE_SCHEMA {
+            Operation::RefuseCalls
+        } else {
+            Operation::Quiesce
+        })
+    }
     pub fn maintenance(&self, enabled: bool) -> anyhow::Result<()> {
+        self.serve(if enabled {
+            Operation::Quiesce
+        } else {
+            Operation::Resume
+        })
+    }
+    fn serve(&self, operation: Operation) -> anyhow::Result<()> {
+        let enabled = !matches!(operation, Operation::Resume);
         let marker = self.marker();
         let created = if enabled && !marker.try_exists()? {
             private_directory(
@@ -386,14 +403,7 @@ impl Installation {
         } else {
             false
         };
-        let status = self
-            .client
-            .request(if enabled {
-                Operation::Quiesce
-            } else {
-                Operation::Resume
-            })?
-            .status;
+        let status = self.client.request(operation)?.status;
         if status != HTTP_NO_CONTENT && created {
             std::fs::remove_file(&marker)?;
             crate::operations::sync_parent(&marker)?;

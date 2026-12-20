@@ -12,6 +12,7 @@ pub struct Client {
 #[derive(Clone, Copy)]
 pub enum Operation {
     Quiesce,
+    RefuseCalls,
     Resume,
     Snapshot,
     Ready,
@@ -44,6 +45,11 @@ impl Client {
                 "POST",
                 "/api/admin/maintenance",
                 Some(serde_json::json!({"enabled":true})),
+            ),
+            Operation::RefuseCalls => (
+                "POST",
+                "/api/admin/maintenance",
+                Some(serde_json::json!({"enabled":true,"refuse_calls":true})),
             ),
             Operation::Resume => (
                 "POST",
