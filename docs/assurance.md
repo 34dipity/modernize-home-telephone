@@ -275,10 +275,14 @@ The browser answers an incoming call after a second tab registers and the first 
 The browser gate also runs seven real SIP authentication cases with an isolated Rusterisk instance.
 The fixture verifies the installed gateway fingerprint and starts the inspected image by its immutable identifier.
 The campaign requires the removal of every fixture container before recording a successful result.
-The fixture retains the rendered production endpoints and contexts, substitutes loopback ports, and holds admitted channels in a bounded dialplan wait.
+A private container network gives the gateway and both telephones separate addresses, so the fixture keeps every rendered listener, port, and endpoint.
+The seven cases replace only the two dialplan lines that need the telephone server with a bounded wait.
+Each caller sends its `ACK` and `BYE` to the Contact that the gateway returned.
 SIPp exercises both gateway registrations, authenticated calls with a telephone number in `From`, wrong credentials, an unknown identity, and a request without authentication.
 Independent Asterisk REST Interface (ARI) observations require the exact endpoint, context, and original caller number.
-Native counterexamples reject misleading channel names, changed numbers, wrong contexts, and incomplete SIP counters.
+A further call keeps every rendered setting, rings the handset through the fallback dialplan, and stays connected for 35 seconds.
+The gateway ends an answered call after 32 seconds without an `ACK`, so the longer call detects an unreachable Contact.
+Native counterexamples reject misleading channel names, changed numbers, wrong contexts, unanswered handsets, and incomplete SIP counters.
 The [Rusterisk authentication contract](https://github.com/P4suta/Rusterisk/blob/v0.1.0/docs/inbound-sip-authentication.md) distinguishes the digest identity from the displayed caller number.
 The fixture establishes the software contract without assuming the HT813's unobserved caller identity headers.
 
