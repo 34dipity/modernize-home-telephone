@@ -1030,6 +1030,24 @@ async fn a_restarted_server_repeats_the_hangup_that_the_gateway_refused() {
 }
 
 #[tokio::test]
+async fn a_restarted_server_never_offers_an_ended_call_again() {
+    let gateway = Gateway::start().await;
+    let directory = tempfile::tempdir().unwrap();
+    let id = remembered(&gateway, directory.path()).await;
+    let store = Store::open(&directory.path().join("phone.sqlite"))
+        .await
+        .unwrap();
+    store.recover(phone_server::model::now()).await.unwrap();
+    drop(store);
+    let control = connect(&gateway, directory.path(), |_| {}).await;
+    control.wait_ready().await.unwrap();
+    control.shutdown().await;
+    assert_eq!(kinds(&control).await, ["incoming", "interrupted"]);
+    assert!(gateway.choices(id).is_empty());
+    assert!(!gateway.live(id));
+}
+
+#[tokio::test]
 async fn a_restarted_server_ends_the_hold_that_the_gateway_ended() {
     let mut home = Home::start().await;
     let id = home.connected(LINE).await;
