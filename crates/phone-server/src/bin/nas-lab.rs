@@ -7,6 +7,7 @@ use axum::{
 };
 use phone_server::{
     app::router,
+    call_gateway::CallGateway,
     config::{CallRecording, Config, Nas},
     controller::{Control, now},
     gateway::Ari,
@@ -103,9 +104,10 @@ impl System {
     async fn open(config: &Config, secrets: &Secrets) -> anyhow::Result<Self> {
         let store = Store::open(&config.data_dir.join("phone.sqlite")).await?;
         let ari = Ari::new(config.ari.clone(), secrets.ari_password.clone())?;
+        let gateway = CallGateway::new(&config.gateway, &secrets.ari_password)?;
         let control = Control::start(config.clone(), ari.clone(), store.clone());
         tokio::time::timeout(Duration::from_secs(10), control.wait_ready()).await??;
-        let processor = Processor::new(config.clone(), ari.clone(), store.clone(), None)?
+        let processor = Processor::new(config.clone(), gateway, store.clone(), None)?
             .with_archive_credentials(secrets.nas_credentials.clone());
         let app = router(config.clone(), control.clone(), ari, secrets.clone());
         Ok(Self {
@@ -229,7 +231,7 @@ async fn gateway(audio: Vec<u8>) -> anyhow::Result<(String, tokio::task::JoinHan
             }),
         )
         .route(
-            "/ari/recordings/stored/{name}/file",
+            "/rusterisk/recordings/{name}/archive",
             get(move || {
                 let audio = audio.clone();
                 async move { audio }
@@ -243,7 +245,7 @@ async fn gateway(audio: Vec<u8>) -> anyhow::Result<(String, tokio::task::JoinHan
             .await
             .expect("ARI fixture failed")
     });
-    Ok((format!("http://{address}/ari/"), task))
+    Ok((format!("http://{address}/"), task))
 }
 
 async fn prepare(
@@ -303,13 +305,14 @@ async fn prepare(
         "SMB synthetic account initialization failed"
     );
     let audio = wav()?;
-    let (ari, task) = gateway(audio.clone()).await?;
+    let (url, task) = gateway(audio.clone()).await?;
     let mut config = Config {
         data_dir: data,
         ..Config::default()
     };
     config.ai.provider = "disabled".into();
-    config.ari.url = ari;
+    config.ari.url = format!("{url}ari/");
+    config.gateway.url = url;
     config.storage.retention_days = 0;
     config.storage.recording_limit_bytes = 1048576;
     config.recording = Some(CallRecording {

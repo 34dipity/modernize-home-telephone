@@ -2,6 +2,7 @@ use anyhow::Context;
 use clap::{Parser, Subcommand};
 use phone_server::{
     app::{ApiDoc, router},
+    call_gateway::CallGateway,
     config::Config,
     controller::Control,
     gateway::Ari,
@@ -167,7 +168,7 @@ async fn main() -> anyhow::Result<()> {
     let stop = tokio_util::sync::CancellationToken::new();
     let processor = phone_server::postcall::Processor::new(
         config.clone(),
-        ari.clone(),
+        CallGateway::new(&config.gateway, &secrets.ari_password)?,
         store.clone(),
         secrets.openai_key.clone(),
     )?

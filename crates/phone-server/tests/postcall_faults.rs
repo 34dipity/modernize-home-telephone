@@ -5,9 +5,9 @@ use axum::{
 };
 use futures_util::StreamExt;
 use phone_server::{
+    call_gateway::CallGateway,
     config::Config,
     controller::now,
-    gateway::Ari,
     model::{Call, Phase, Recording},
     postcall::Processor,
     store::Store,
@@ -75,11 +75,11 @@ async fn fixture_with_provider(
         ..Config::default()
     };
     config.ai.provider = provider.into();
-    config.ari.url = format!("http://{address}/ari");
-    let ari = Ari::new(config.ari.clone(), "test-ari-secret".into()).unwrap();
+    config.gateway.url = format!("http://{address}/");
+    let gateway = CallGateway::new(&config.gateway, "test-gateway-secret").unwrap();
     let processor = Processor::new_for_loopback(
         config,
-        ari,
+        gateway,
         store.clone(),
         Some("test-provider-key".into()),
         address,
@@ -164,7 +164,7 @@ async fn successful_recording_jobs_preserve_call_faults_and_clear_only_their_own
         ),
     ] {
         let app = Router::new().route(
-            "/ari/recordings/stored/{name}/file",
+            "/rusterisk/recordings/{name}/archive",
             get(|| async { wav() }),
         );
         let (processor, store, _root, server) = fixture(app, false).await;
@@ -185,7 +185,7 @@ async fn capture_revalidates_crash_leftovers_before_committing_or_removing_the_s
     let response = expected.clone();
     let (processor, store, root, server) = fixture(
         Router::new().route(
-            "/ari/recordings/stored/{name}/file",
+            "/rusterisk/recordings/{name}/archive",
             get(move || {
                 let bytes = response.clone();
                 async move { bytes }
@@ -239,7 +239,7 @@ async fn malformed_and_oversized_cloud_responses_preserve_the_recording_and_refu
     ] {
         let bytes = wav();
         let app=Router::new()
-            .route("/ari/recordings/stored/{name}/file",get(move ||{let bytes=bytes.clone();async move{bytes}}))
+            .route("/rusterisk/recordings/{name}/archive",get(move ||{let bytes=bytes.clone();async move{bytes}}))
             .route("/v1/audio/transcriptions",post(move ||{let payload=payload.clone();async move{
                 let body=if chunked {axum::body::Body::from_stream(futures_util::stream::iter(payload.into_bytes().chunks(8192).map(|bytes| Ok::<_,std::io::Error>(bytes.to_vec())).collect::<Vec<_>>()))}else{axum::body::Body::from(payload)};
                 axum::http::Response::builder().status(status).header("content-type","application/json").body(body).unwrap()
@@ -268,7 +268,7 @@ async fn interrupted_downloads_remove_partial_files_and_can_be_retried() {
     let stall = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let injected = stall.clone();
     let app = Router::new().route(
-        "/ari/recordings/stored/{name}/file",
+        "/rusterisk/recordings/{name}/archive",
         get(move || {
             let stall = injected.clone();
             async move {
@@ -325,7 +325,7 @@ async fn stalled_cloud_inference_cannot_block_recording_capture_or_quota_enforce
     let barrier = released.clone();
     let bytes = wav();
     let app=Router::new()
-        .route("/ari/recordings/stored/{name}/file",get(move ||{let bytes=bytes.clone();async move{bytes}}))
+        .route("/rusterisk/recordings/{name}/archive",get(move ||{let bytes=bytes.clone();async move{bytes}}))
         .route("/ari/recordings/stored/{name}",axum::routing::delete(||async{StatusCode::NO_CONTENT}))
         .route("/v1/audio/transcriptions",post(move || {let signal=signal.clone();let barrier=barrier.clone();async move{signal.notify_one();barrier.notified().await;Json(serde_json::json!({"text":"試験の用件です。"}))}}))
         .route("/v1/responses",post(||async{Json(serde_json::json!({"output":[{"content":[{"type":"output_text","text":"{\"summary\":\"試験通話です。\"}"}]}]}))}));
@@ -344,11 +344,11 @@ async fn stalled_cloud_inference_cannot_block_recording_capture_or_quota_enforce
         ..Config::default()
     };
     config.ai.provider = "openai".into();
-    config.ari.url = format!("http://{address}/ari");
-    let ari = Ari::new(config.ari.clone(), "test-ari-secret".into()).unwrap();
+    config.gateway.url = format!("http://{address}/");
+    let gateway = CallGateway::new(&config.gateway, "test-gateway-secret").unwrap();
     let processor = Processor::new_for_loopback(
         config,
-        ari,
+        gateway,
         store.clone(),
         Some("test-provider-key".into()),
         address,

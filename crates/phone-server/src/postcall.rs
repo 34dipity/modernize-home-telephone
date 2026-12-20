@@ -12,16 +12,15 @@ const CHUNK_SECONDS: usize = 600;
 const INFERENCE_ENDPOINT: &str = "https://api.openai.com/v1/";
 
 use crate::{
+    call_gateway::CallGateway,
     config::Config,
     controller::now,
-    gateway::Ari,
     maintenance::remove_if_exists,
     model::{Call, Recording, Transcript},
     store::Store,
 };
 use anyhow::{Context, ensure};
 use futures_util::StreamExt;
-use reqwest::Method;
 use std::{io::Cursor, path::Path};
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
@@ -30,7 +29,7 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct Processor {
     config: Config,
-    ari: Ari,
+    gateway: CallGateway,
     store: Store,
     #[cfg(feature = "plugin-ai")]
     key: Option<String>,
@@ -94,7 +93,7 @@ fn clear_job_error(call: &mut Call) {
 impl Processor {
     pub fn new(
         config: Config,
-        ari: Ari,
+        gateway: CallGateway,
         store: Store,
         key: Option<String>,
     ) -> anyhow::Result<Self> {
@@ -102,7 +101,7 @@ impl Processor {
         let _ = key;
         Ok(Self {
             config,
-            ari,
+            gateway,
             store,
             #[cfg(feature = "plugin-ai")]
             key,
@@ -134,7 +133,7 @@ impl Processor {
     }
     pub fn new_for_loopback(
         config: Config,
-        ari: Ari,
+        gateway: CallGateway,
         store: Store,
         key: Option<String>,
         address: std::net::SocketAddr,
@@ -143,7 +142,7 @@ impl Processor {
             address.ip().is_loopback() && address.port() != 0,
             "test provider endpoint must be loopback"
         );
-        let mut processor = Self::new(config, ari, store, key)?;
+        let mut processor = Self::new(config, gateway, store, key)?;
         processor.api = url::Url::parse(&format!("http://{address}/v1/"))?;
         Ok(processor)
     }
@@ -385,12 +384,7 @@ impl Processor {
             return Ok(());
         }
         for name in self.store.recording_cleanup(now()).await? {
-            if self
-                .ari
-                .command(Method::DELETE, &["recordings", "stored", &name], &[])
-                .await
-                .is_ok()
-            {
+            if self.gateway.release_recording(&name).await.is_ok() {
                 self.store.recording_cleaned(name).await?;
             } else {
                 self.store.retry_recording_cleanup(name, now()).await?;
@@ -433,7 +427,7 @@ impl Processor {
                 }
             }
             if !tokio::fs::try_exists(&final_path).await? {
-                let response = self.ari.recording(&format!("hp-{id}")).await?;
+                let response = self.gateway.recording(&format!("hp-{id}")).await?;
                 ensure!(
                     response
                         .content_length()
