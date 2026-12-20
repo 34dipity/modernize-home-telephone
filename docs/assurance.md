@@ -349,12 +349,15 @@ Actual firmware compatibility and analog operation require separate observations
 
 The gateway can carry a call before the history accepts its row.
 The admission test makes the history refuse that exact row and observes that the gateway keeps the call.
-The gateway then rings the handset after its own deadline, and the next call enters the history.
+The gateway then rings the handset after its own deadline.
+That call holds the line without a row, so a second call ends until the first one is over.
 The server counts each call of the gateway, with or without a row, and refuses maintenance until the last one ends.
 
 An idle line at the last check can carry a call before the gateway stops.
 The server therefore refuses new calls in the same step as the check, and it stays until the gateway stopped.
 The stop test requires this order, and the admin test requires the end of a call that starts after the check.
+A lost event stream hides new calls, so the server refuses this last step until it knows the calls again.
+The update flow arms its recovery only after this step, because `boot` stops the gateway without another check.
 
 A saved call can wait for its destination after the server restarts or connects again.
 The server now continues the call with the same identity, where the busy rule of a second call ended it.

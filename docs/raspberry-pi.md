@@ -67,6 +67,8 @@ The first start writes `config/gateway/rusterisk.toml` from the managed credenti
 If you changed `config/rusterisk` or the Asterisk files, the update stops and asks for a matching `config/gateway/rusterisk.toml`.
 Earlier releases could listen on every address, which ended each answered call after 32 seconds.
 The written settings name the advertised address, and the `doctor` command fails for an address that phones can't use.
+Set `timers.ringing_seconds` below 60 before an update, because the server refuses the earlier range of up to 3600 seconds.
+The gateway ends an unanswered call after 60 seconds, so a longer limit has no effect.
 Remove a customized `sip.carrier_endpoint`, `sip.browser_endpoint`, `sip.handset_endpoint`, or `[ari]` setting from `homephone.toml`, because the gateway settings replace them.
 The original configuration and recorded wave files remain available to the previous release during rollback.
 Tailnet audio reachability and the local network firewall belong to installation acceptance.
@@ -110,6 +112,8 @@ systemctl --user enable --now homephone.service
 
 The manager uses Podman's bounded file logger and Docker's rotated JSON logger.
 The public `stop` operation refuses while a person is on a call.
+It also refuses while the running gateway can have a call that the server misses.
+If nobody talks, stop the gateway container that the message names, and repeat the operation.
 From this check until the gateway stopped, the server ends each new call.
 For an operator restart, run `stop` and continue to `boot` only after a successful stop.
 Keep administrative recovery available independently of the telephone service.
@@ -141,7 +145,8 @@ A failed candidate stops even during a call, because the earlier version has to 
 Each backup destination must identify an absent path.
 The `install` command copies the candidate executable to the path that systemd uses after a successful update.
 If the update stops before completion, run `./candidate-package/homephone boot --directory ./telephone` to recover before replacing the service executable.
-An update preserves its own backup and journal, stops the old service only after backup succeeds, and commits a candidate only after its event consumer and gateway reconciliation are ready.
+An update writes its journal only after the server closed the line, so an earlier interruption leaves the old gateway and its calls alone.
+It stops the old service only after backup succeeds, and commits a candidate only after its event consumer and gateway reconciliation are ready.
 A failed candidate restores the previous installation before accepting calls.
 The manager removes the journal and synchronizes its parent directory before sending a request to reopen admission.
 If journal retirement fails, the service remains quiesced.
