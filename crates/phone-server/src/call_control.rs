@@ -2,6 +2,7 @@ const REQUEST_CAPACITY: usize = 128;
 const READY_WITHIN: Duration = Duration::from_secs(5);
 const RECONNECT_AFTER: Duration = Duration::from_secs(2);
 const HOLD_SOUND: &str = "hold";
+const MAX_TONES: usize = 32;
 
 use crate::{
     call_gateway::CallGateway,
@@ -172,9 +173,16 @@ impl Actor {
                 self.gateway.media(id, &resume).await?;
                 self.transition(Action::Resume, "state").await
             }
-            Command::Answer | Command::Takeover | Command::Dtmf { .. } => {
-                Err(Failure::InvalidTransition)
+            Command::Dtmf { digits } => {
+                if !valid_tones(&digits) {
+                    return Err(Failure::InvalidInput);
+                }
+                let side = self.outside()?;
+                let tones = MediaRequest::SendDigits { side, digits };
+                self.gateway.media(id, &tones).await?;
+                self.transition(Action::Dtmf, "state").await
             }
+            Command::Answer | Command::Takeover => Err(Failure::InvalidTransition),
         }
     }
 
@@ -316,6 +324,13 @@ impl Actor {
 
 fn identity(call: &CallSnapshot) -> Result<Uuid, Failure> {
     Uuid::parse_str(call.id.as_str()).map_err(|_| Failure::InvalidInput)
+}
+
+fn valid_tones(digits: &str) -> bool {
+    (1..=MAX_TONES).contains(&digits.len())
+        && digits
+            .bytes()
+            .all(|digit| matches!(digit, b'0'..=b'9' | b'A'..=b'D' | b'*' | b'#'))
 }
 
 /// Waits for a deadline, or forever without one.

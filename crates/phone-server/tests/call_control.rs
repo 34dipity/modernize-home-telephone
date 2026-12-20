@@ -53,7 +53,10 @@ impl Home {
             }
         };
         let event = tokio::time::timeout(PATIENCE, event).await;
-        event.unwrap_or_else(|_| panic!("no {kind} event")).call.unwrap()
+        event
+            .unwrap_or_else(|_| panic!("no {kind} event"))
+            .call
+            .unwrap()
     }
 
     fn offer(&self, from: &str, number: &str) -> Uuid {
@@ -128,8 +131,10 @@ async fn a_blocked_number_ends_without_ringing() {
     let id = home.offer(LINE, NUMBER);
     let ended = home.next("ended").await;
     assert_eq!(ended.reason.as_deref(), Some("number_blocked"));
-    home.until("the blocked call stays in the gateway", |home| !home.gateway.live(id))
-        .await;
+    home.until("the blocked call stays in the gateway", |home| {
+        !home.gateway.live(id)
+    })
+    .await;
     assert!(home.gateway.choices(id).is_empty());
 }
 
@@ -160,7 +165,10 @@ async fn the_directory_names_an_outside_caller() {
     home.offer(LINE, "+81775511234");
     let offered = home.next("incoming").await;
     assert_eq!(offered.caller_label.as_deref(), Some(label));
-    assert_eq!(home.next("ringing").await.caller_label, offered.caller_label);
+    assert_eq!(
+        home.next("ringing").await.caller_label,
+        offered.caller_label
+    );
 }
 
 const HANDSET: &str = "201";
@@ -302,4 +310,24 @@ async fn a_refused_hold_leaves_the_conversation_connected() {
     let refused = home.control.command(id, Command::Hold).await;
     assert!(matches!(refused, Err(Failure::Unavailable)), "{refused:?}");
     assert_eq!(home.stored(id).await.unwrap().phase, Phase::Connected);
+}
+
+#[tokio::test]
+async fn keypad_tones_reach_the_outside_person() {
+    for (from, side) in [(LINE, "source"), (HANDSET, "destination")] {
+        let mut home = Home::start().await;
+        let id = home.connected(from).await;
+        let tones = |digits: &str| Command::Dtmf {
+            digits: digits.into(),
+        };
+        home.control.command(id, tones("12*#A")).await.unwrap();
+        for digits in ["", "12x", &"1".repeat(33)] {
+            let refused = home.control.command(id, tones(digits)).await;
+            assert!(matches!(refused, Err(Failure::InvalidInput)), "{digits}");
+        }
+        assert_eq!(
+            home.gateway.media(id),
+            [json!({"operation": "send_digits", "side": side, "digits": "12*#A"})]
+        );
+    }
 }
