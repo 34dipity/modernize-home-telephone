@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use xtask::rusterisk::{Configuration, call_settings};
 
 fn configuration(address: &str, lab: bool) -> Configuration<'static> {
@@ -12,6 +13,11 @@ fn configuration(address: &str, lab: bool) -> Configuration<'static> {
 
 fn settings(address: &str, lab: bool) -> toml::Value {
     toml::from_str(&call_settings(&configuration(address, lab)).unwrap()).unwrap()
+}
+
+fn strings(value: &toml::Value) -> BTreeSet<&str> {
+    let values = value.as_array().unwrap();
+    values.iter().map(|value| value.as_str().unwrap()).collect()
 }
 
 #[test]
@@ -62,4 +68,23 @@ fn each_phone_signs_in_with_its_managed_password() {
     let mut unsafe_password = configuration("192.0.2.10", false);
     unsafe_password.gateway_password = "secret\"\n[applications.other]";
     assert!(call_settings(&unsafe_password).is_err());
+}
+
+#[test]
+fn an_incoming_call_rings_the_handset_without_the_telephone_server() {
+    let settings = settings("192.0.2.10", false);
+    let incoming: Vec<_> = settings["routes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|route| strings(&route["from"]).contains("fxo"))
+        .collect();
+    assert_eq!(incoming.len(), 1);
+    assert_eq!(incoming[0]["number"].as_str(), Some("home"));
+    assert_eq!(incoming[0]["application"].as_str(), Some("homephone"));
+    assert_eq!(incoming[0]["destination"].as_str(), Some("201"));
+    assert_eq!(
+        strings(&settings["groups"]["200"]["members"]),
+        BTreeSet::from(["201", "202"])
+    );
 }

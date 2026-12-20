@@ -20,6 +20,9 @@ fn phones_reach(address: IpAddr, lab: bool) -> bool {
 
 const HANDSET: &str = "201";
 const BROWSER: &str = "202";
+const EVERY_PHONE: &str = "200";
+// The telephone adapter calls this name for every call from the outside line.
+const INCOMING: &str = "home";
 
 /// Writes the settings of the gateway that offers its calls to the telephone server.
 pub fn call_settings(config: &Configuration<'_>) -> anyhow::Result<String> {
@@ -33,6 +36,9 @@ pub fn call_settings(config: &Configuration<'_>) -> anyhow::Result<String> {
 http = "127.0.0.1:8088"
 audio_ports = {{ first = 10000, last = 10099 }}
 
+[applications.homephone]
+password = "{server}"
+
 [extensions.{HANDSET}]
 username = "handset"
 password = "{gateway}"
@@ -42,11 +48,21 @@ username = "browser"
 password = "{browser}"
 webrtc = true
 
+[groups.{EVERY_PHONE}]
+members = ["{HANDSET}", "{BROWSER}"]
+
 [trunks.fxo]
 username = "fxo"
 password = "{gateway}"
+
+[[routes]]
+from = ["fxo"]
+number = "{INCOMING}"
+application = "homephone"
+destination = "{HANDSET}"
 "#,
         listener = SocketAddr::new(config.address, SIP_PORT),
+        server = config.ari_password,
         browser = config.browser_password,
         gateway = config.gateway_password,
     ))
