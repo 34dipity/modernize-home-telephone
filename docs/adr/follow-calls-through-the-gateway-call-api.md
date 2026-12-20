@@ -10,13 +10,14 @@ Proposed.
 
 ## Context
 
-The telephone server builds each call from channels and bridges of the Asterisk REST Interface (ARI).
+The telephone server builds each call from the channels of the Asterisk REST Interface (ARI).
 [Rusterisk](https://github.com/P4suta/Rusterisk/blob/main/docs/call-api.md) removed that interface and keeps the complete call itself.
 
 ## Decision
 
 Use the gateway's Rust client at the commit that builds the gateway image.
-Take the gateway's call identity as the call identity of the home.
+Take the gateway's call identity instead of [channel fingerprints](consume-gateway-ingress-identities-before-publishing-calls.md).
+Keep separate settings and data for each gateway, so a rollback finds its own files.
 Offer incoming calls to every phone, and let the handset ring when the server is away.
 After a reconnection, adopt the calls that the gateway lists.
 End a second call while the line is busy.
@@ -24,7 +25,7 @@ Count the recording limit of an adopted call from its start.
 
 ## Alternatives
 
-Staying on version 0.1.0 keeps the tested server but retains four source patches and the removed interface.
+Staying on version 0.1.0 keeps the tested server but retains four source patches.
 A separate client in this repository avoids a Git dependency but can drift from the gateway.
 
 ## Consequences
