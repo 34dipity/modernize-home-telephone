@@ -727,3 +727,20 @@ async fn maintenance_waits_for_the_end_of_the_call() {
     home.control.command(id, Command::Hangup).await.unwrap();
     home.control.maintenance(true).await.unwrap();
 }
+
+#[tokio::test]
+async fn a_blocked_number_stays_blocked_during_maintenance() {
+    let home = Home::start().await;
+    let settings = Settings {
+        rules: [(NUMBER.into(), Rule::Block)].into(),
+        ..Settings::default()
+    };
+    home.control.store.set_settings(&settings).await.unwrap();
+    home.control.maintenance(true).await.unwrap();
+    let id = home.offer(LINE, NUMBER);
+    home.until("the blocked call stays in the gateway", |home| {
+        !home.gateway.live(id)
+    })
+    .await;
+    assert!(home.gateway.choices(id).is_empty());
+}

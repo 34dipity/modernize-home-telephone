@@ -438,40 +438,56 @@ impl Actor {
             return self.gateway.end(id).await;
         }
         let dialed = [HANDSET, BROWSER].contains(&offered.from.as_str());
-        if self.maintenance {
-            let destination = if dialed { &offered.number } else { HANDSET };
-            self.gateway.choose(id, destination).await?;
-            return Ok(());
-        }
-        if dialed {
-            let call = Call {
-                id,
-                ..Call::offered(offered.number.clone(), "outbound".into(), now())
-            };
-            self.publish(&call, "incoming").await?;
-            self.occupy(Some(Active::offered(call)));
-            self.gateway.choose(id, &offered.number).await?;
-            return self.ring("dialing").await;
-        }
-        let caller = if valid_number(&offered.caller) {
-            offered.caller
+        let (number, direction) = if dialed {
+            (offered.number, "outbound")
+        } else if valid_number(&offered.caller) {
+            (offered.caller, "inbound")
         } else {
-            "anonymous".into()
+            ("anonymous".into(), "inbound")
+        };
+        let blocked = !dialed && self.blocks(&number).await?;
+        if self.maintenance {
+            let destination = if dialed { &number } else { HANDSET };
+            return if blocked {
+                self.gateway.end(id).await
+            } else {
+                self.gateway.choose(id, destination).await.map(drop)
+            };
+        }
+        let label = if dialed {
+            None
+        } else {
+            caller_label(&self.config.data_dir, &number).await
         };
         let call = Call {
             id,
-            caller_label: caller_label(&self.config.data_dir, &caller).await,
-            ..Call::offered(caller, "inbound".into(), now())
+            caller_label: label,
+            ..Call::offered(number, direction.into(), now())
         };
-        let rules = self.store.settings().await?.rules;
-        let rule = rules.get(&call.caller).copied().unwrap_or_default();
         self.publish(&call, "incoming").await?;
         self.occupy(Some(Active::offered(call)));
-        if route_with_optional_reception(rule.into(), false) == Route::End {
+        if blocked {
             return self.end("number_blocked").await.map(drop);
         }
-        self.gateway.choose(id, EVERY_PHONE).await?;
-        self.ring("ringing").await
+        self.choose().await
+    }
+
+    async fn blocks(&self, number: &str) -> Result<bool, Failure> {
+        let rules = self.store.settings().await?.rules;
+        let rule = rules.get(number).copied().unwrap_or_default();
+        Ok(route_with_optional_reception(rule.into(), false) == Route::End)
+    }
+
+    /// Rings every phone for an outside call, or the number that a phone dialed.
+    async fn choose(&mut self) -> Result<(), Failure> {
+        let call = &self.active.as_ref().ok_or(Failure::NotFound)?.call;
+        let (destination, kind) = if call.direction == "outbound" {
+            (call.caller.as_str(), "dialing")
+        } else {
+            (EVERY_PHONE, "ringing")
+        };
+        self.gateway.choose(call.id, destination).await?;
+        self.ring(kind).await
     }
 
     async fn ring(&mut self, kind: &str) -> Result<(), Failure> {
