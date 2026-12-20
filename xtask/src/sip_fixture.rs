@@ -177,6 +177,22 @@ impl Line {
     }
 }
 
+/// The role of a telephone that sends the first request to the gateway.
+/// SIPp alone repeats its dialog identity in each container, and the gateway refuses the repetition.
+fn client_role(authority: &str, steps: &str) -> [String; 7] {
+    let dialog = format!("{}-%u@%s", uuid::Uuid::new_v4());
+    [
+        GATEWAY_ADDRESS,
+        "-auth_uri",
+        authority,
+        "-cid_str",
+        &dialog,
+        "-sf",
+        steps,
+    ]
+    .map(str::to_owned)
+}
+
 struct Telephone {
     name: String,
     line: &'static Line,
@@ -220,15 +236,13 @@ impl Telephone {
             crate::operations::private_file(&path, steps.as_bytes())?;
         }
         let steps = |line: &Line| format!("/artifacts/{}.xml", line.report);
-        let requested = steps(registration);
-        let role = [
-            GATEWAY_ADDRESS,
-            "-auth_uri",
-            GATEWAY_ADDRESS,
-            "-sf",
-            &requested,
-        ];
-        registration.run(directory, &["--rm"], &role, "8s")?;
+        let role = client_role(GATEWAY_ADDRESS, &steps(registration));
+        registration.run(
+            directory,
+            &["--rm"],
+            &role.each_ref().map(String::as_str),
+            "8s",
+        )?;
         let report = directory.join(format!("{}.csv", registration.report));
         check_client_report(&std::fs::read_to_string(report)?)?;
         Self::answer(directory, line, &["-sf", &steps(line)], limit)
@@ -448,23 +462,18 @@ impl CallerLine {
             &directory.join("caller.ulaw"),
             &crate::caller_tone().collect::<Vec<_>>(),
         )?;
-        let identity = format!("{}-%u@%s", uuid::Uuid::new_v4());
-        let role = [
-            GATEWAY_ADDRESS,
-            "-s",
-            "home",
-            "-auth_uri",
-            &format!("home@{GATEWAY_ADDRESS}"),
-            "-cid_str",
-            &identity,
-            "-sf",
-            "/artifacts/caller.xml",
-        ];
+        let role = client_role(&format!("home@{GATEWAY_ADDRESS}"), "/artifacts/caller.xml");
+        let called = ["-s", "home"];
         let limit = format!("{}s", (call.longest() + CALLER_SETUP).as_secs());
         let telephone = Telephone::start(
             &directory,
             &CALLER_LINE,
-            &[&role[..], &CALLER_TONE_PORTS].concat(),
+            &[
+                &role.each_ref().map(String::as_str)[..],
+                &called,
+                &CALLER_TONE_PORTS,
+            ]
+            .concat(),
             &limit,
             check_client_report,
         )?;
@@ -482,4 +491,16 @@ impl CallerLine {
             None => Ok(()),
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn the_gateway_never_meets_the_same_dialog_again() {
+    let dialog = || {
+        let role = client_role(GATEWAY_ADDRESS, "/artifacts/registration.xml");
+        let option = role.iter().position(|value| value == "-cid_str");
+        option.map(|at| role[at + 1].clone())
+    };
+    let first = dialog().expect("SIPp repeats its own dialog identity");
+    assert_ne!(Some(first), dialog());
 }
