@@ -316,6 +316,34 @@ async fn an_unsaved_ringing_still_has_its_limit() {
         .await;
 }
 
+fn refuse_new_rows(directory: &Path) {
+    let history = rusqlite::Connection::open(directory.join("phone.sqlite")).unwrap();
+    history
+        .execute_batch("CREATE TRIGGER refuse BEFORE INSERT ON calls BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        .unwrap();
+}
+
+async fn ends(gateway: &Gateway, id: Uuid) -> bool {
+    let ended = async {
+        while gateway.live(id) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(PATIENCE, ended).await.is_ok()
+}
+
+#[tokio::test]
+async fn a_ringing_without_a_history_has_the_same_limit() {
+    let home = Home::with(|config| config.timers.ringing_seconds = 1).await;
+    refuse_new_rows(home.directory.path());
+    for maintenance in [false, true] {
+        home.control.maintenance(maintenance).await.unwrap();
+        let id = home.offer(LINE, NUMBER);
+        home.gateway.update(id, "ringing");
+        assert!(ends(&home.gateway, id).await);
+    }
+}
+
 #[tokio::test]
 async fn an_answered_call_waits_for_its_audio_without_the_ringing_limit() {
     let mut home = Home::with(|config| config.timers.ringing_seconds = 1).await;

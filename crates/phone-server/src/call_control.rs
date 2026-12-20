@@ -252,8 +252,25 @@ struct Active {
     unsaved: bool,
 }
 
+/// The call that holds the line, with or without a history.
+struct Line {
+    id: Uuid,
+    /// The limit of a ringing without a history.
+    answer_by: Option<Instant>,
+}
+
+impl Line {
+    fn of(id: Uuid) -> Self {
+        Self {
+            id,
+            answer_by: None,
+        }
+    }
+}
+
 enum Due {
     Reject(Uuid),
+    Unanswered(Uuid),
     Close,
     Answer,
     Recording,
@@ -296,8 +313,7 @@ struct Actor {
     service: Service,
     transcripts: bool,
     active: Option<Active>,
-    /// The call that holds the line, with or without a history.
-    line: Option<Uuid>,
+    line: Option<Line>,
     /// Every call of the gateway, with or without a history.
     live: HashSet<Uuid>,
     /// Each rejected call that the gateway kept, and when the server tries again.
@@ -436,12 +452,20 @@ impl Actor {
             [close, answer, recording].into_iter().flatten()
         });
         let rejected = self.rejected.iter().map(|(id, at)| (*at, Due::Reject(*id)));
-        active.chain(rejected).min_by_key(|(at, _)| *at)
+        let line = self.line.iter().filter_map(|line| {
+            let answer = line.answer_by?;
+            Some((answer, Due::Unanswered(line.id)))
+        });
+        active.chain(rejected).chain(line).min_by_key(|(at, _)| *at)
     }
 
     async fn expire(&mut self, due: Due) -> Result<(), Failure> {
         match due {
             Due::Reject(id) => self.reject(id).await,
+            Due::Unanswered(id) => {
+                self.line = Some(Line::of(id));
+                self.reject(id).await
+            }
             Due::Close => self.close().await,
             Due::Answer => self.end("no_answer").await.map(drop),
             Due::Recording => self.stop_recording().await,
@@ -529,7 +553,8 @@ impl Actor {
         }
         if self.holds_line().is_none() {
             let mut held = calls.iter().filter(|call| !ended(call) && !waits(call));
-            self.line = held.find_map(|call| parse(call.id.as_str()).ok());
+            let held = held.find_map(|call| parse(call.id.as_str()).ok());
+            self.line = held.map(Line::of);
         }
         self.open(true);
         let mut offered = Ok(());
@@ -566,7 +591,8 @@ impl Actor {
     }
 
     fn holds_line(&self) -> Option<Uuid> {
-        self.line.filter(|line| self.live.contains(line))
+        let line = self.line.as_ref().map(|line| line.id);
+        line.filter(|line| self.live.contains(line))
     }
 
     async fn offer(&mut self, offered: CallSnapshot) -> Result<(), Failure> {
@@ -580,7 +606,7 @@ impl Actor {
         if finished || self.holds_line().is_some_and(|line| line != id) {
             return self.reject(id).await;
         }
-        self.line = Some(id);
+        self.line = Some(Line::of(id));
         let dialed = [HANDSET, BROWSER].contains(&offered.from.as_str());
         let (number, direction) = if dialed {
             (offered.number, "outbound")
@@ -655,11 +681,26 @@ impl Actor {
         let outbound = active.is_some_and(|active| active.call.direction == "outbound");
         let kind = if outbound { "dialing" } else { "ringing" };
         let saved = self.transition(Action::Ring, kind).await;
-        let patience = Duration::from_secs(self.config.timers.ringing_seconds.into());
+        let answer_by = self.answer_by();
         if let Some(active) = &mut self.active {
-            active.answer_by = Some(Instant::now() + patience);
+            active.answer_by = Some(answer_by);
         }
         saved.map(drop)
+    }
+
+    fn answer_by(&self) -> Instant {
+        Instant::now() + Duration::from_secs(self.config.timers.ringing_seconds.into())
+    }
+
+    /// Limits the ringing of a call that holds the line without a history.
+    fn limit(&mut self, id: Uuid, state: CallState) {
+        let answer_by = self.answer_by();
+        let Some(line) = self.line.as_mut().filter(|line| line.id == id) else {
+            return;
+        };
+        if matches!(state, CallState::Calling | CallState::Ringing) {
+            line.answer_by.get_or_insert(answer_by);
+        }
     }
 
     async fn update(&mut self, changed: &CallSnapshot) -> Result<(), Failure> {
@@ -669,6 +710,7 @@ impl Actor {
             .as_ref()
             .is_none_or(|active| active.call.id != id)
         {
+            self.limit(id, changed.state);
             return Ok(());
         }
         if matches!(changed.state, CallState::Answered | CallState::Connected)
@@ -787,7 +829,9 @@ impl Actor {
     fn occupy(&mut self, active: Option<Active>) {
         let owner = active.as_ref().map(|active| active.call.id);
         self.store.own_line(owner);
-        self.line = owner.or(self.line);
+        if let Some(owner) = owner {
+            self.line = Some(Line::of(owner));
+        }
         self.active = active;
     }
 
