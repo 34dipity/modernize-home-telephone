@@ -101,3 +101,25 @@ async fn the_browser_phone_speaks_sip_through_the_gateway_socket() {
     let answer = socket.next().await.unwrap().unwrap();
     assert_eq!(answer.into_text().unwrap(), "REGISTER sip:home");
 }
+
+#[tokio::test]
+async fn the_phone_socket_refuses_a_message_beyond_its_limit() {
+    use axum::extract::ws::{Message, WebSocketUpgrade};
+    use futures_util::StreamExt;
+    use tokio_tungstenite::tungstenite::Error;
+    const LIMIT: usize = 524_288;
+    for size in [LIMIT, LIMIT + 1] {
+        let flood = move |upgrade: WebSocketUpgrade| async move {
+            let upgrade = upgrade.protocols(["sip"]);
+            upgrade.on_upgrade(move |mut socket| async move {
+                let _ = socket.send(Message::Binary(vec![0; size].into())).await;
+            })
+        };
+        let client = serve(Router::new().route("/ws", any(flood))).await;
+        let mut socket = client.connect_phone().await.unwrap();
+        match socket.next().await.unwrap() {
+            Ok(message) => assert_eq!(message.len(), LIMIT),
+            Err(error) => assert!(size > LIMIT && matches!(error, Error::Capacity(_))),
+        }
+    }
+}

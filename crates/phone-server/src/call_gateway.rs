@@ -8,9 +8,13 @@ use rusterisk_client::{
     CallEvents, CallId, CallSnapshot, ChooseDestination, Client, Error, MediaRequest,
 };
 use std::time::Duration;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::{
+    connect_async_with_config,
+    tungstenite::{client::IntoClientRequest, protocol::WebSocketConfig},
+};
 use uuid::Uuid;
 
+const MAX_PHONE_MESSAGE_BYTES: usize = 524_288;
 const PHONE_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const RECORDING_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -73,7 +77,10 @@ impl CallGateway {
         request
             .headers_mut()
             .insert(SEC_WEBSOCKET_PROTOCOL, protocol);
-        let connecting = tokio_tungstenite::connect_async(request);
+        let limits = WebSocketConfig::default()
+            .max_message_size(Some(MAX_PHONE_MESSAGE_BYTES))
+            .max_frame_size(Some(MAX_PHONE_MESSAGE_BYTES));
+        let connecting = connect_async_with_config(request, Some(limits), false);
         let (socket, _) = tokio::time::timeout(PHONE_CONNECT_TIMEOUT, connecting).await??;
         Ok(socket)
     }
