@@ -24,3 +24,21 @@ fn audio_fixtures_have_telephony_format_and_distinct_carrier_frequencies() {
         }
     }
 }
+
+#[test]
+fn the_caller_tone_matches_the_recorded_caller_in_mu_law() {
+    let directory = tempfile::tempdir().unwrap();
+    xtask::write_assets(directory.path()).unwrap();
+    let recorded: Vec<i16> = hound::WavReader::open(directory.path().join("caller.wav"))
+        .unwrap()
+        .into_samples()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let tone = xtask::caller_tone().map(|byte| match byte {
+        0x9f => 8316,
+        0x1f => -8316,
+        0xff => 0,
+        other => panic!("{other:#x}"),
+    });
+    assert!(tone.eq(recorded));
+}
