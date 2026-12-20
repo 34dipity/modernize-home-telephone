@@ -412,3 +412,19 @@ async fn a_refused_recording_leaves_the_conversation_connected() {
     assert_eq!(home.stored(id).await.unwrap().recording, failed);
     assert!(home.gateway.live(id));
 }
+
+#[tokio::test]
+async fn a_recording_stops_at_its_limit_while_the_people_keep_talking() {
+    let mut home = Home::with(|config| recorded(config, 1)).await;
+    let id = home.connected(LINE).await;
+    let stop = json!({"operation": "stop_recording", "name": format!("hp-{id}")});
+    home.until("the recording passes its limit", |home| {
+        home.gateway.media(id).contains(&stop)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let stops = home.gateway.media(id);
+    let stops = stops.iter().filter(|request| **request == stop);
+    assert_eq!(stops.count(), 1);
+    assert_eq!(home.stored(id).await.unwrap().phase, Phase::Connected);
+}

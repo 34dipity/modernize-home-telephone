@@ -101,6 +101,9 @@ fn maximum_recording_seconds() -> u32 {
 }
 
 impl CallRecording {
+    pub fn limit(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(self.max_seconds.into())
+    }
     pub fn maximum_bytes(&self) -> u64 {
         u64::from(self.max_seconds) * 16000 + 4096
     }

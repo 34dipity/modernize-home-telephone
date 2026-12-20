@@ -6,7 +6,7 @@ const MAX_TONES: usize = 32;
 
 use crate::{
     call_gateway::CallGateway,
-    config::{Config, valid_number},
+    config::{CallRecording, Config, valid_number},
     controller::{Failure, now},
     directory::caller_label,
     model::{Call, Command, Event, Phase, Recording},
@@ -106,6 +106,12 @@ impl Control {
 struct Active {
     call: Call,
     answer_by: Option<Instant>,
+    record_until: Option<Instant>,
+}
+
+enum Due {
+    Answer,
+    Recording,
 }
 
 impl Active {
@@ -113,6 +119,7 @@ impl Active {
         Self {
             call,
             answer_by: None,
+            record_until: None,
         }
     }
 }
@@ -130,8 +137,8 @@ impl Actor {
         loop {
             let request = tokio::select! {
                 () = stop.cancelled() => break,
-                () = expired(self.deadline()) => {
-                    if let Err(error) = self.expire().await {
+                due = expired(self.deadline()) => {
+                    if let Err(error) = self.expire(due).await {
                         tracing::warn!(operation = "call_deadline", code = "expiry_failed", %error);
                     }
                     continue;
@@ -212,12 +219,31 @@ impl Actor {
         })
     }
 
-    fn deadline(&self) -> Option<Instant> {
-        self.active.as_ref()?.answer_by
+    /// The earliest moment at which the call needs attention.
+    fn deadline(&self) -> Option<(Instant, Due)> {
+        let active = self.active.as_ref()?;
+        let answer = active.answer_by.map(|at| (at, Due::Answer));
+        let recording = active.record_until.map(|at| (at, Due::Recording));
+        [answer, recording]
+            .into_iter()
+            .flatten()
+            .min_by_key(|(at, _)| *at)
     }
 
-    async fn expire(&mut self) -> Result<(), Failure> {
-        self.end("no_answer").await.map(drop)
+    async fn expire(&mut self, due: Due) -> Result<(), Failure> {
+        match due {
+            Due::Answer => self.end("no_answer").await.map(drop),
+            Due::Recording => self.stop_recording().await,
+        }
+    }
+
+    async fn stop_recording(&mut self) -> Result<(), Failure> {
+        let active = self.active.as_mut().ok_or(Failure::NotFound)?;
+        active.record_until = None;
+        let id = active.call.id;
+        let name = recording_name(id)?;
+        let request = MediaRequest::StopRecording { name };
+        self.gateway.media(id, &request).await
     }
 
     async fn event(&mut self, event: CallEvent) -> Result<(), Failure> {
@@ -304,7 +330,12 @@ impl Actor {
     async fn connect(&mut self) -> Result<(), Failure> {
         self.allowed(Action::Connect)?;
         let recording = self.record().await?;
+        let limit = self.config.recording.as_ref().map(CallRecording::limit);
         if let Some(active) = &mut self.active {
+            active.record_until = match recording {
+                Recording::Pending => limit.map(|limit| Instant::now() + limit),
+                _ => None,
+            };
             active.call.recording = recording;
         }
         self.transition(Action::Connect, "connected").await?;
@@ -381,9 +412,12 @@ fn valid_tones(digits: &str) -> bool {
 }
 
 /// Waits for a deadline, or forever without one.
-async fn expired(deadline: Option<Instant>) {
+async fn expired(deadline: Option<(Instant, Due)>) -> Due {
     match deadline {
-        Some(deadline) => tokio::time::sleep_until(deadline).await,
+        Some((at, due)) => {
+            tokio::time::sleep_until(at).await;
+            due
+        }
         None => std::future::pending().await,
     }
 }
