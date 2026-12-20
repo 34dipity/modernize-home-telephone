@@ -273,6 +273,41 @@ pub fn initialize_with<F: FnOnce(&Path) -> anyhow::Result<()>>(
     operation
 }
 
+/// A directory of the installation, its place in the gateway container, and its write protection.
+type Mount = (&'static str, &'static str, bool);
+
+/// Writes the settings that the gateway of a release needs, and names its directories.
+pub fn prepare_gateway(directory: &Path, release_schema: u32) -> anyhow::Result<&'static [Mount]> {
+    Ok(match release_schema {
+        crate::manager::CALL_RELEASE_SCHEMA => {
+            crate::rusterisk::prepare_calls(directory)?;
+            // A rollback returns to the previous gateway with the data that it left.
+            private_directory(&directory.join("gateway"))?;
+            &[
+                ("config/gateway", "/etc/rusterisk", true),
+                ("gateway", "/var/lib/rusterisk", false),
+                ("spool/recording", "/var/lib/rusterisk/recordings", false),
+            ]
+        }
+        crate::manager::RUSTERISK_RELEASE_SCHEMA => {
+            crate::rusterisk::prepare_existing(directory)?;
+            &[
+                ("config/rusterisk", "/etc/rusterisk", true),
+                ("cache", "/var/lib/rusterisk", false),
+                ("spool/recording", "/var/lib/rusterisk/recordings", false),
+            ]
+        }
+        1 => &[
+            ("config", GATEWAY_CONFIG_DIRECTORY, true),
+            ("spool", GATEWAY_SPOOL_DIRECTORY, false),
+            ("run", GATEWAY_RUNTIME_DIRECTORY, false),
+            ("logs", GATEWAY_LOG_DIRECTORY, false),
+            ("cache", GATEWAY_CACHE_DIRECTORY, false),
+        ],
+        _ => anyhow::bail!("unsupported gateway release schema"),
+    })
+}
+
 pub fn start_gateway(
     directory: &Path,
     image: &str,
@@ -297,24 +332,7 @@ pub fn start_gateway_on(
     release_schema: u32,
 ) -> anyhow::Result<()> {
     let directory = directory.canonicalize()?;
-    let mounts: &[(&str, &str, bool)] = match release_schema {
-        crate::manager::RUSTERISK_RELEASE_SCHEMA => {
-            crate::rusterisk::prepare_existing(&directory)?;
-            &[
-                ("config/rusterisk", "/etc/rusterisk", true),
-                ("cache", "/var/lib/rusterisk", false),
-                ("spool/recording", "/var/lib/rusterisk/recordings", false),
-            ]
-        }
-        1 => &[
-            ("config", GATEWAY_CONFIG_DIRECTORY, true),
-            ("spool", GATEWAY_SPOOL_DIRECTORY, false),
-            ("run", GATEWAY_RUNTIME_DIRECTORY, false),
-            ("logs", GATEWAY_LOG_DIRECTORY, false),
-            ("cache", GATEWAY_CACHE_DIRECTORY, false),
-        ],
-        _ => anyhow::bail!("unsupported gateway release schema"),
-    };
+    let mounts = prepare_gateway(&directory, release_schema)?;
     ensure!(
         name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'),
         "invalid container name"

@@ -1,5 +1,9 @@
 use std::{fs, path::Path};
-use xtask::rusterisk::{Configuration, call_settings, prepare_calls, render, write};
+use xtask::{
+    manager::{CALL_RELEASE_SCHEMA, RUSTERISK_RELEASE_SCHEMA},
+    operations::prepare_gateway,
+    rusterisk::{Configuration, call_settings, prepare_calls, render, write},
+};
 
 const SETTINGS: &str = "config/gateway/rusterisk.toml";
 const SECRETS: &str = "HOMEPHONE_ARI_PASSWORD=privateAriCredential
@@ -104,4 +108,25 @@ fn an_asterisk_installation_also_gets_the_call_settings() {
     prepare_calls(root.path()).unwrap();
     let settings = fs::read_to_string(root.path().join(SETTINGS)).unwrap();
     assert_eq!(settings, call_settings(&configuration()).unwrap());
+}
+
+#[test]
+fn the_call_gateway_keeps_its_data_away_from_the_previous_gateway() {
+    let root = tempfile::tempdir().unwrap();
+    installation(root.path());
+    let mounts = prepare_gateway(root.path(), CALL_RELEASE_SCHEMA).unwrap();
+    assert_eq!(
+        mounts,
+        [
+            ("config/gateway", "/etc/rusterisk", true),
+            ("gateway", "/var/lib/rusterisk", false),
+            ("spool/recording", "/var/lib/rusterisk/recordings", false),
+        ]
+    );
+    assert!(root.path().join(SETTINGS).is_file());
+    assert!(root.path().join("gateway").is_dir());
+    prepare_gateway(root.path(), CALL_RELEASE_SCHEMA).unwrap();
+    let previous = prepare_gateway(root.path(), RUSTERISK_RELEASE_SCHEMA).unwrap();
+    assert!(previous.iter().all(|(source, ..)| *source != "gateway"));
+    assert!(prepare_gateway(root.path(), CALL_RELEASE_SCHEMA + 1).is_err());
 }

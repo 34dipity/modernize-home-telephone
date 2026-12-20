@@ -44,6 +44,8 @@ pub struct Release {
     pub gateway: Image,
 }
 pub const RUSTERISK_RELEASE_SCHEMA: u32 = 2;
+/// A release whose gateway offers its calls through the call API.
+pub const CALL_RELEASE_SCHEMA: u32 = 3;
 
 pub fn image_references(source: &str, build: uuid::Uuid) -> anyhow::Result<(String, String)> {
     ensure!(
