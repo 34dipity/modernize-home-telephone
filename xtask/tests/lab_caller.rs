@@ -20,3 +20,83 @@ fn a_lab_call_comes_from_the_telephone_line_with_the_callers_number() {
     assert!(!invitations[0].contains("[authentication "));
     assert!(invitations[1].contains("\n[authentication username=fxo password=line-password]\n"));
 }
+
+#[test]
+fn a_lab_call_needs_a_number_that_a_telephone_line_can_report() {
+    for number in ["0312345678", "+81312345678", "9", "anonymous"] {
+        assert!(call(number).is_ok(), "{number}");
+    }
+    for number in ["", "+", "03-1234", "0312345678\n", "a]]>", &"1".repeat(33)] {
+        assert!(call(number).is_err(), "{number:?}");
+    }
+}
+
+#[test]
+fn two_lab_calls_never_share_a_dialog() {
+    let identity = |scenario: &str| {
+        let (_, tail) = scenario.split_once(">;tag=").unwrap();
+        tail.lines().next().unwrap().to_owned()
+    };
+    let [first, second] = [(); 2].map(|()| call("1").unwrap().scenario("line-password"));
+    assert_ne!(identity(&first), identity(&second));
+    assert!(first.contains(&format!("branch=z9hG4bK-{}-1\n", identity(&first))));
+}
+
+fn answered(scenario: &str) -> &str {
+    let (_, answered) = scenario
+        .split_once("<recv response=\"200\" timeout=\"2000\"")
+        .unwrap();
+    answered.split_once("<label id=\"abandon\"/>").unwrap().0
+}
+
+#[test]
+fn an_answered_caller_plays_a_tone_and_hangs_up_after_the_talk() {
+    let scenario = call("0312345678").unwrap().scenario("line-password");
+    let answered = answered(&scenario);
+    let position = |step: &str| answered.find(step).unwrap_or_else(|| panic!("{step}"));
+    let order = [
+        "<setdest host=\"[$host]\" port=\"[$port]\" protocol=\"udp\"/>",
+        "\nACK [$target] SIP/2.0\n",
+        "rtp_stream=\"/artifacts/caller.ulaw,-1,0\"",
+        "<recv request=\"BYE\" timeout=\"5000\" ontimeout=\"leave\"/>",
+        "<label id=\"leave\"/>",
+        "\nBYE [$target] SIP/2.0\n",
+    ]
+    .map(position);
+    assert!(order.is_sorted(), "{order:?}");
+}
+
+#[test]
+fn a_caller_who_gives_up_cancels_the_ringing_invitation() {
+    let scenario = call("0312345678").unwrap().scenario("line-password");
+    assert!(scenario.contains("<recv response=\"200\" timeout=\"2000\" ontimeout=\"abandon\">"));
+    let (_, abandoned) = scenario.split_once("<label id=\"abandon\"/>").unwrap();
+    let branch = |step: &str| {
+        let (_, tail) = step.split_once(";branch=").unwrap();
+        tail.lines().next().unwrap().to_owned()
+    };
+    let (dialed, _) = scenario.split_once("\nCSeq: 2 INVITE\n").unwrap();
+    let invitation = &dialed[dialed.rfind("\nINVITE ").unwrap()..];
+    let cancellation = &abandoned[abandoned.find("\nCANCEL sip:home@").unwrap()..];
+    assert_eq!(branch(cancellation), branch(invitation));
+    assert!(cancellation.contains("\nCSeq: 2 CANCEL\n"));
+    let (_, ended) = cancellation
+        .split_once("<recv response=\"200\"/>\n<recv response=\"487\"/>\n")
+        .unwrap();
+    assert!(ended.contains("\nACK sip:home@"));
+}
+
+#[test]
+fn a_caller_accepts_each_refusal_of_the_home() {
+    let scenario = call("0312345678").unwrap().scenario("line-password");
+    for status in [403, 404, 480, 486, 487, 503, 603] {
+        assert!(
+            scenario.contains(&format!(
+                "<recv response=\"{status}\" optional=\"true\" next=\"refused\"/>"
+            )),
+            "{status}"
+        );
+    }
+    let (_, refused) = scenario.split_once("<label id=\"refused\"/>").unwrap();
+    assert!(refused.contains("\nACK sip:home@"));
+}

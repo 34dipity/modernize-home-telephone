@@ -2,8 +2,14 @@ use std::time::Duration;
 use uuid::Uuid;
 
 const HOME: &str = "sip:home@[remote_ip]:[remote_port]";
+const PEER: &str = "[$target]";
 const OFFER: &str = "Content-Type: application/sdp\nContent-Length: [len]\n\nv=0\no=line 1 1 IN IP4 [local_ip]\ns=line\nc=IN IP4 [media_ip]\nt=0 0\nm=audio [rtpstream_audio_port] RTP/AVP 0 101\na=rtpmap:0 PCMU/8000\na=rtpmap:101 telephone-event/8000\na=fmtp:101 0-15\n";
 const EMPTY: &str = "Content-Length: 0\n\n";
+const ACCEPT_HANGUP: &str = "<send next=\"done\"><![CDATA[\nSIP/2.0 200 OK\n[last_Via:]\n[last_From:]\n[last_To:]\n[last_Call-ID:]\n[last_CSeq:]\nContent-Length: 0\n\n]]></send>\n";
+// The home stores this name for a call without a number.
+const WITHHELD: &str = "anonymous";
+// Rusterisk refuses a call with one of these statuses, and a cancellation ends with 487.
+const REFUSALS: [u16; 7] = [403, 404, 480, 486, 487, 503, 603];
 
 /// A call from the simulated telephone line to the home.
 pub struct LabCall {
@@ -13,19 +19,13 @@ pub struct LabCall {
     identity: Uuid,
 }
 
-/// One request of the caller, whose branch names the transaction.
-struct Request<'a> {
-    method: &'a str,
-    target: &'a str,
-    sequence: u8,
-    branch: &'a str,
-    tagged: bool,
-    content: &'a str,
-}
-
 impl LabCall {
     /// Describes a caller who waits for an answer and then talks for the given times.
     pub fn new(number: &str, patience: Duration, talk: Duration) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            number == WITHHELD || phone_core::DialNumber::parse(number.as_bytes()).is_ok(),
+            "a telephone line reports a number or {WITHHELD}"
+        );
         Ok(Self {
             number: number.to_owned(),
             patience,
@@ -34,22 +34,25 @@ impl LabCall {
         })
     }
 
-    fn request(&self, request: &Request<'_>) -> String {
-        let Request {
-            method,
-            target,
-            sequence,
-            branch,
-            tagged,
-            content,
-        } = request;
+    fn request(
+        &self,
+        method: &str,
+        target: &str,
+        sequence: u8,
+        branch: &str,
+        content: &str,
+    ) -> String {
         // UDP needs a retransmission of every request except ACK.
-        let retransmission = if *method == "ACK" {
+        let retransmission = if method == "ACK" {
             ""
         } else {
             " retrans=\"500\""
         };
-        let tag = if *tagged { "[peer_tag_param]" } else { "" };
+        let tag = if matches!(method, "ACK" | "BYE") {
+            "[peer_tag_param]"
+        } else {
+            ""
+        };
         format!(
             "<send{retransmission}><![CDATA[\n{method} {target} SIP/2.0\nVia: SIP/2.0/UDP [local_ip]:[local_port];branch=z9hG4bK-{identity}-{branch}\nFrom: <sip:{number}@[remote_ip]>;tag={identity}\nTo: <sip:home@[remote_ip]>{tag}\nCall-ID: [call_id]\nCSeq: {sequence} {method}\nContact: <sip:fxo@[local_ip]:[local_port]>\nMax-Forwards: 70\n{content}]]></send>\n",
             identity = self.identity.simple(),
@@ -58,33 +61,43 @@ impl LabCall {
     }
 
     pub fn scenario(&self, password: &str) -> String {
-        let _ = (self.patience, self.talk);
-        let invitation = |sequence, branch, content| {
-            self.request(&Request {
-                method: "INVITE",
-                target: HOME,
-                sequence,
-                branch,
-                tagged: false,
-                content,
+        let authenticated = format!("[authentication username=fxo password={password}]\n{OFFER}");
+        let progress = [100, 180]
+            .map(|status| format!("<recv response=\"{status}\" optional=\"true\"/>\n"))
+            .concat();
+        let refusals = REFUSALS
+            .map(|status| {
+                format!("<recv response=\"{status}\" optional=\"true\" next=\"refused\"/>\n")
             })
-        };
+            .concat();
         let steps = [
-            invitation(1, "1", OFFER),
+            self.request("INVITE", HOME, 1, "1", OFFER),
             "<recv response=\"401\" auth=\"true\"/>\n".to_owned(),
-            self.request(&Request {
-                method: "ACK",
-                target: HOME,
-                sequence: 1,
-                branch: "1",
-                tagged: true,
-                content: EMPTY,
-            }),
-            invitation(
-                2,
-                "2",
-                &format!("[authentication username=fxo password={password}]\n{OFFER}"),
+            self.request("ACK", HOME, 1, "1", EMPTY),
+            self.request("INVITE", HOME, 2, "2", &authenticated),
+            progress,
+            refusals,
+            super::authentication::answer(&format!(
+                " timeout=\"{}\" ontimeout=\"abandon\"",
+                self.patience.as_millis()
+            )),
+            self.request("ACK", PEER, 2, "2-answered", EMPTY),
+            "<nop><action><exec rtp_stream=\"/artifacts/caller.ulaw,-1,0\"/></action></nop>\n"
+                .to_owned(),
+            format!(
+                "<recv request=\"BYE\" timeout=\"{}\" ontimeout=\"leave\"/>\n",
+                self.talk.as_millis()
             ),
+            ACCEPT_HANGUP.to_owned(),
+            "<label id=\"leave\"/>\n".to_owned(),
+            self.request("BYE", PEER, 3, "3", EMPTY),
+            "<recv response=\"200\" next=\"done\"/>\n".to_owned(),
+            "<label id=\"abandon\"/>\n".to_owned(),
+            self.request("CANCEL", HOME, 2, "2", EMPTY),
+            "<recv response=\"200\"/>\n<recv response=\"487\"/>\n".to_owned(),
+            "<label id=\"refused\"/>\n".to_owned(),
+            self.request("ACK", HOME, 2, "2", EMPTY),
+            "<label id=\"done\"/>\n".to_owned(),
         ];
         format!(
             "<?xml version=\"1.0\"?><scenario name=\"Telephone line\">\n{}</scenario>\n",
