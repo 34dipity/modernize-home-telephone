@@ -443,10 +443,13 @@ impl Installation {
         );
         Ok(Some(value))
     }
-    pub fn stop_containers(&self) -> anyhow::Result<()> {
+    /// The gateway rings on its own without the server, so the server refuses calls until the gateway stopped.
+    pub fn stop_order(&self) -> [String; 3] {
         let (app, gateway) = self.names();
-        let console = self.console_name();
-        for name in [&console, &app, &gateway] {
+        [gateway, app, self.console_name()]
+    }
+    pub fn stop_containers(&self) -> anyhow::Result<()> {
+        for name in &self.stop_order() {
             if self.container(name)?.is_some() {
                 output(crate::container::command()?.args(["stop", "--time", "20", name]))?;
                 output(crate::container::command()?.args(["rm", name]))?;
@@ -799,7 +802,7 @@ pub fn stop(directory: &Path) -> anyhow::Result<()> {
     let directory = absolute(directory)?;
     let _lock = lock(&directory)?;
     let installation = Installation::open(&directory)?;
-    installation.maintenance(true)?;
+    installation.refuse_calls()?;
     installation.stop_containers()
 }
 pub fn backup(directory: &Path, destination: &Path) -> anyhow::Result<()> {
@@ -835,7 +838,7 @@ impl crate::update_flow::Port for Replacement {
         )
     }
     fn quiet(&mut self) -> anyhow::Result<()> {
-        self.installation.maintenance(true)
+        self.installation.refuse_calls()
     }
     fn stop(&mut self) -> anyhow::Result<()> {
         self.installation.stop_containers()

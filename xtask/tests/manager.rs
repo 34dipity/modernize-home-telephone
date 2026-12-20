@@ -76,9 +76,25 @@ fn served(
     requests
 }
 
+const DONE: &str = "HTTP/1.1 204 Done\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+
+#[test]
+fn a_stop_first_refuses_new_calls_and_then_stops_the_gateway() {
+    let root = tempfile::tempdir().unwrap();
+    let directory = root.path().canonicalize().unwrap().join("installation");
+    let requests = served(&directory, 3, DONE);
+    // No container of this installation exists, so only the request has an effect.
+    let _ = xtask::manager::stop(&directory);
+    let body: serde_json::Value = serde_json::from_str(&requests.recv().unwrap()).unwrap();
+    assert_eq!(body["refuse_calls"], true, "{body}");
+    let installation = xtask::manager::Installation::open(&directory).unwrap();
+    let [first, second, _] = installation.stop_order();
+    assert!(first.ends_with("-gateway"), "{first}");
+    assert!(second.ends_with("-app"), "{second}");
+}
+
 #[test]
 fn every_release_understands_the_refusal_before_its_stop() {
-    const DONE: &str = "HTTP/1.1 204 Done\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
     // The server of an earlier release refuses calls during each maintenance.
     let closing = serde_json::json!({"enabled": true, "refuse_calls": true});
     for (schema, expected) in [

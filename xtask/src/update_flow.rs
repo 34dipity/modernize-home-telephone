@@ -1,7 +1,7 @@
 pub trait Port {
     fn quiesce(&mut self) -> anyhow::Result<()>;
     fn backup(&mut self) -> anyhow::Result<()>;
-    /// Fails while a person is on a call.
+    /// Fails while a person is on a call, and refuses each later call.
     fn quiet(&mut self) -> anyhow::Result<()>;
     fn stop(&mut self) -> anyhow::Result<()>;
     fn candidate(&mut self) -> anyhow::Result<()>;
