@@ -254,12 +254,31 @@ impl Actor {
             }
             CallEvent::Incoming { call } => self.offer(call).await,
             CallEvent::Updated { call } => self.update(&call).await,
+            CallEvent::RecordingFinished { id, stored, .. } if !stored => {
+                self.lose_recording(parse(id.as_str())?).await
+            }
             CallEvent::RecordingFinished { .. } | CallEvent::Digit { .. } => Ok(()),
         }
     }
 
+    /// Marks a recording that the gateway never stored, during the call or after its end.
+    async fn lose_recording(&mut self, id: Uuid) -> Result<(), Failure> {
+        let lost = failed("recording_unavailable");
+        if let Some(active) = self.active.as_mut().filter(|active| active.call.id == id) {
+            active.record_until = None;
+            active.call.recording = lost;
+            let call = active.call.clone();
+            return self.publish(&call, "recording").await;
+        }
+        let edit = |call: &mut Call| call.recording = lost;
+        self.store
+            .update_finished(id, "recording", now(), edit)
+            .await?;
+        Ok(())
+    }
+
     async fn offer(&mut self, offered: CallSnapshot) -> Result<(), Failure> {
-        let id = identity(&offered)?;
+        let id = parse(offered.id.as_str())?;
         if self.active.is_some() {
             return self.gateway.end(id).await;
         }
@@ -304,7 +323,7 @@ impl Actor {
     }
 
     async fn update(&mut self, changed: &CallSnapshot) -> Result<(), Failure> {
-        let id = identity(changed)?;
+        let id = parse(changed.id.as_str())?;
         if self
             .active
             .as_ref()
@@ -390,8 +409,8 @@ impl Actor {
     }
 }
 
-fn identity(call: &CallSnapshot) -> Result<Uuid, Failure> {
-    Uuid::parse_str(call.id.as_str()).map_err(|_| Failure::InvalidInput)
+fn parse(id: &str) -> Result<Uuid, Failure> {
+    Uuid::parse_str(id).map_err(|_| Failure::InvalidInput)
 }
 
 fn failed(reason: &str) -> Recording {

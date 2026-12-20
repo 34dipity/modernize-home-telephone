@@ -428,3 +428,22 @@ async fn a_recording_stops_at_its_limit_while_the_people_keep_talking() {
     assert_eq!(stops.count(), 1);
     assert_eq!(home.stored(id).await.unwrap().phase, Phase::Connected);
 }
+
+#[tokio::test]
+async fn a_recording_that_the_gateway_lost_counts_as_failed() {
+    for ended in [false, true] {
+        let mut home = Home::with(|config| recorded(config, 60)).await;
+        let id = home.connected(LINE).await;
+        if ended {
+            home.gateway.update(id, "ended");
+            home.next("ended").await;
+        }
+        home.gateway.send(&json!({
+            "event": "recording_finished", "id": id, "name": format!("hp-{id}"), "stored": false,
+        }));
+        let failed = Recording::Failed {
+            reason: "recording_unavailable".into(),
+        };
+        assert_eq!(home.next("recording").await.recording, failed, "{ended}");
+    }
+}
