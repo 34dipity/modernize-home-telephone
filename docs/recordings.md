@@ -47,7 +47,7 @@ The [Samba client documentation](https://www.samba.org/samba/docs/current/man-ht
 
 The recording limit accepts 1 through 7200 seconds.
 Reaching the limit ends recording while the conversation continues.
-Rusterisk captures mixed call audio with a duration limit through the [Asterisk REST Interface bridge recording operation](https://docs.asterisk.org/Latest_API/API_Documentation/Asterisk_REST_Interface/Bridges_REST_API/#record).
+Rusterisk captures mixed call audio through the [recording request of its call API](https://github.com/P4suta/Rusterisk/blob/main/docs/call-api.md), and the server stops the recording at the limit.
 Capture validates mono, 8000 Hz, 16-bit pulse-code modulation audio in Waveform Audio File Format (WAV) before publication.
 Two hours require approximately 115.2 MB before the WAV header.
 
