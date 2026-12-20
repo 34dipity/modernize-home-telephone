@@ -297,9 +297,13 @@ impl Actor {
         self.gateway.media(id, &request).await
     }
 
-    /// Follows the gateway, which resumes a held person without an event stream.
     async fn lose_stream(&mut self) -> Result<(), Failure> {
         self.ready.send_replace(false);
+        self.resume().await
+    }
+
+    /// Follows the gateway, which resumes a held person without an event stream.
+    async fn resume(&mut self) -> Result<(), Failure> {
         if self.allowed(Action::Resume).is_ok() {
             self.transition(Action::Resume, "state").await?;
         }
@@ -320,23 +324,16 @@ impl Actor {
 
     /// Compares the line with the calls that the gateway still has.
     async fn reconcile(&mut self, calls: Vec<CallSnapshot>) -> Result<(), Failure> {
+        if self.active.is_none() {
+            self.adopt(&calls).await?;
+        }
         if let Some(active) = self
             .active
             .as_ref()
             .filter(|active| active.call.phase != Phase::Ended)
+            && listed(&calls, active.call.id).is_none()
         {
-            if listed(&calls, active.call.id).is_none() {
-                self.end("gateway_disconnected").await?;
-            }
-        }
-        if self.active.is_none() {
-            let unfinished = self.store.unfinished().await?;
-            self.active = unfinished
-                .filter(|call| listed(&calls, call.id).is_some())
-                .map(Active::offered);
-        }
-        if self.active.is_none() {
-            self.store.recover(now()).await?;
+            self.end("gateway_disconnected").await?;
         }
         self.ready.send_replace(true);
         for call in calls {
@@ -345,6 +342,17 @@ impl Actor {
             }
         }
         Ok(())
+    }
+
+    /// Continues the call of an earlier run, or closes it when the gateway no longer has it.
+    async fn adopt(&mut self, calls: &[CallSnapshot]) -> Result<(), Failure> {
+        let unfinished = self.store.unfinished().await?;
+        let Some(call) = unfinished.filter(|call| listed(calls, call.id).is_some()) else {
+            self.store.recover(now()).await?;
+            return Ok(());
+        };
+        self.active = Some(Active::offered(call));
+        self.resume().await
     }
 
     /// Marks a recording that the gateway never stored, during the call or after its end.

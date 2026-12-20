@@ -614,3 +614,12 @@ async fn a_restarted_server_keeps_the_conversation() {
     assert_eq!(ended.reason.as_deref(), Some("local_hangup"));
     assert!(!home.gateway.live(id));
 }
+
+#[tokio::test]
+async fn a_restarted_server_ends_the_hold_that_the_gateway_ended() {
+    let mut home = Home::start().await;
+    let id = home.connected(LINE).await;
+    home.control.command(id, Command::Hold).await.unwrap();
+    let home = home.restart(|_| {}).await;
+    assert_eq!(home.stored(id).await.unwrap().phase, Phase::Connected);
+}
