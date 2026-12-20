@@ -858,6 +858,22 @@ async fn maintenance_waits_for_a_call_without_a_history() {
 }
 
 #[tokio::test]
+async fn maintenance_waits_for_a_call_that_started_without_the_server() {
+    let home = Home::start().await;
+    home.gateway.disconnect();
+    home.until("the server stays ready", |home| !home.control.ready())
+        .await;
+    let id = home.offer(LINE, NUMBER);
+    home.gateway.update(id, "ringing");
+    home.control.wait_ready().await.unwrap();
+    let busy = home.control.maintenance(true).await;
+    assert!(matches!(busy, Err(Failure::Busy)), "{busy:?}");
+    home.gateway.forget(id);
+    home.gateway.disconnect();
+    home.quiet().await;
+}
+
+#[tokio::test]
 async fn a_blocked_number_stays_blocked_during_maintenance() {
     let home = Home::start().await;
     let settings = Settings {

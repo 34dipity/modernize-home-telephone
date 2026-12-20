@@ -433,6 +433,10 @@ impl Actor {
 
     /// Compares the line with the calls that the gateway still has.
     async fn reconcile(&mut self, calls: Vec<CallSnapshot>) -> Result<(), Failure> {
+        let live = calls.iter().filter(|call| !ended(call));
+        self.live = live
+            .map(|call| parse(call.id.as_str()))
+            .collect::<Result<_, _>>()?;
         if self.active.is_none() {
             self.adopt(&calls).await?;
         }
