@@ -1,19 +1,33 @@
 use crate::{config::Gateway as GatewayConfig, controller::Failure};
+use phone_core::home::RECORDINGS_ACCOUNT;
+use reqwest::Method;
 use rusterisk_client::{
     CallEvents, CallId, CallSnapshot, ChooseDestination, Client, Error, MediaRequest,
 };
+use std::time::Duration;
 use uuid::Uuid;
+
+const RECORDING_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The gateway that carries the calls of the home.
 #[derive(Clone)]
 pub struct CallGateway {
     calls: Client,
+    http: reqwest::Client,
+    url: url::Url,
+    password: String,
 }
 
 impl CallGateway {
     pub fn new(config: &GatewayConfig, password: &str) -> anyhow::Result<Self> {
         Ok(Self {
             calls: Client::new(&config.url, &config.username, password)?,
+            http: reqwest::Client::builder()
+                .timeout(RECORDING_TIMEOUT)
+                .redirect(reqwest::redirect::Policy::none())
+                .build()?,
+            url: config.url.parse()?,
+            password: password.into(),
         })
     }
 
@@ -36,6 +50,24 @@ impl CallGateway {
         accepted.map_err(|error| unavailable("media", &error))
     }
 
+    /// Downloads a finished recording.
+    pub async fn recording(&self, name: &str) -> Result<reqwest::Response, Failure> {
+        let archive = self.archive(Method::GET, name)?.send().await;
+        archive
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|error| refused("recording", &error))
+    }
+
+    fn archive(&self, method: Method, name: &str) -> Result<reqwest::RequestBuilder, Failure> {
+        let mut url = self.url.clone();
+        url.path_segments_mut()
+            .map_err(|()| Failure::InvalidInput)?
+            .pop_if_empty()
+            .extend(["rusterisk", "recordings", name, "archive"]);
+        let request = self.http.request(method, url);
+        Ok(request.basic_auth(RECORDINGS_ACCOUNT, Some(&self.password)))
+    }
+
     /// Ends a call, which can already have ended.
     pub async fn end(&self, id: Uuid) -> Result<(), Failure> {
         let ended = self.calls.end_call(&identity(id)?).await;
@@ -49,5 +81,11 @@ fn identity(id: Uuid) -> Result<CallId, Failure> {
 
 fn unavailable(operation: &str, error: &Error) -> Failure {
     tracing::warn!(operation, code = "gateway_refused", %error);
+    Failure::Unavailable
+}
+
+fn refused(operation: &str, error: &reqwest::Error) -> Failure {
+    let status = error.status().map(|status| status.as_u16());
+    tracing::warn!(operation, code = "gateway_refused", status);
     Failure::Unavailable
 }

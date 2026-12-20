@@ -1,7 +1,7 @@
 pub use crate::asterisk::Configuration;
 use crate::operations::{finish_cleanup, private_directory, private_file, sync_parent};
 use anyhow::{Context, ensure};
-use phone_core::home::{BROWSER, EVERY_PHONE, HANDSET};
+use phone_core::home::{BROWSER, EVERY_PHONE, HANDSET, RECORDINGS_ACCOUNT};
 use std::{
     collections::BTreeMap,
     fs,
@@ -44,7 +44,7 @@ http = "127.0.0.1:8088"
 audio_ports = {{ first = 10000, last = 10099 }}
 
 [management]
-username = "homephone-recordings"
+username = "{RECORDINGS_ACCOUNT}"
 password = "{server}"
 read_only = false
 

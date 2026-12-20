@@ -4,3 +4,5 @@
 pub const EVERY_PHONE: &str = "200";
 pub const HANDSET: &str = "201";
 pub const BROWSER: &str = "202";
+/// The gateway account that downloads and releases the recordings of the home.
+pub const RECORDINGS_ACCOUNT: &str = "homephone-recordings";
