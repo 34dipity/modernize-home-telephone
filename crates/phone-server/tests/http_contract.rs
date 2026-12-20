@@ -5,9 +5,9 @@ use axum::{
 };
 use phone_server::{
     app::router,
+    call_control::Control,
+    call_gateway::CallGateway,
     config::{Config, Mode},
-    controller::Control,
-    gateway::Ari,
     secrets::Secrets,
     store::Store,
 };
@@ -19,7 +19,7 @@ async fn app(production: bool) -> (axum::Router, tempfile::TempDir) {
         data_dir: dir.path().into(),
         ..Config::default()
     };
-    config.ari.url = "http://127.0.0.1:0/ari".into();
+    config.gateway.url = "http://127.0.0.1:0/".into();
     if production {
         config.mode = Mode::Production;
         config.ai.provider = "openai".into();
@@ -35,10 +35,10 @@ async fn app(production: bool) -> (axum::Router, tempfile::TempDir) {
         ntfy_token: None,
         nas_credentials: None,
     };
-    let ari = Ari::new(config.ari.clone(), secrets.ari_password.clone()).unwrap();
+    let gateway = CallGateway::new(&config.gateway, &secrets.ari_password).unwrap();
     let store = Store::open(&dir.path().join("phone.sqlite")).await.unwrap();
-    let control = Control::start(config.clone(), ari.clone(), store);
-    (router(config, control, ari, secrets), dir)
+    let control = Control::start(config.clone(), gateway.clone(), store);
+    (router(config, control, gateway, secrets), dir)
 }
 
 fn request(path: &str, user: Option<&str>, peer: &str) -> Request<Body> {

@@ -179,9 +179,3 @@ pub enum Command {
     Resume,
     Dtmf { digits: String },
 }
-
-#[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Originate {
-    pub number: String,
-}

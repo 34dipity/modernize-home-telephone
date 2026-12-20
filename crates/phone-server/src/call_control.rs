@@ -159,6 +159,11 @@ impl Control {
         self.inner.stopped.cancelled().await;
     }
 
+    /// Reports each change of the readiness for new calls.
+    pub fn readiness(&self) -> watch::Receiver<bool> {
+        self.inner.ready.clone()
+    }
+
     pub async fn wait_ready(&self) -> anyhow::Result<()> {
         let mut readiness = self.inner.ready.clone();
         tokio::time::timeout(READY_WITHIN, readiness.wait_for(|ready| *ready)).await??;

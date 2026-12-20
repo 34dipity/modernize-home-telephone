@@ -1,10 +1,13 @@
+#[path = "support/gateway.rs"]
+mod gateway;
+
 use axum::{body::Body, extract::ConnectInfo, http::Request};
 use http_body_util::BodyExt;
 use phone_server::{
     app::router,
+    call_control::Control,
+    call_gateway::CallGateway,
     config::Config,
-    controller::Control,
-    gateway::Ari,
     model::{Call, Phase},
     secrets::Secrets,
     store::Store,
@@ -18,7 +21,7 @@ async fn committed_background_updates_and_deletions_wake_the_stream_before_its_p
         data_dir: root.path().into(),
         ..Config::default()
     };
-    config.ari.url = "http://127.0.0.1:0/ari/".into();
+    config.gateway.url = "http://127.0.0.1:0/".into();
     let secrets = Secrets {
         ari_password: "local-test".into(),
         sip_password: "local-test".into(),
@@ -29,7 +32,7 @@ async fn committed_background_updates_and_deletions_wake_the_stream_before_its_p
         ntfy_token: None,
         nas_credentials: None,
     };
-    let ari = Ari::new(config.ari.clone(), secrets.ari_password.clone()).unwrap();
+    let gateway = CallGateway::new(&config.gateway, &secrets.ari_password).unwrap();
     let store = Store::open(&root.path().join("phone.sqlite"))
         .await
         .unwrap();
@@ -37,8 +40,8 @@ async fn committed_background_updates_and_deletions_wake_the_stream_before_its_p
     call.phase = Phase::Ended;
     call.ended_at = Some(2);
     store.save(&call, "ended", 2).await.unwrap();
-    let control = Control::start(config.clone(), ari.clone(), store.clone());
-    let app = router(config, control.clone(), ari, secrets);
+    let control = Control::start(config.clone(), gateway.clone(), store.clone());
+    let app = router(config, control.clone(), gateway, secrets);
     let mut request = Request::builder()
         .uri("/api/events")
         .body(Body::empty())
@@ -96,38 +99,15 @@ async fn committed_background_updates_and_deletions_wake_the_stream_before_its_p
 }
 #[tokio::test]
 async fn an_idle_event_stream_observes_gateway_readiness_changes_without_call_events() {
-    use axum::{Json, Router, extract::WebSocketUpgrade, routing::get};
-    let gateway = Router::new()
-        .route(
-            "/ari/channels",
-            get(|| async { Json(serde_json::json!([])) }),
-        )
-        .route(
-            "/ari/bridges",
-            get(|| async { Json(serde_json::json!([])) }),
-        )
-        .route(
-            "/ari/applications/homephone",
-            get(|| async { Json(serde_json::json!({"channel_ids":[]})) }),
-        )
-        .route(
-            "/ari/events",
-            get(|socket: WebSocketUpgrade| async {
-                socket
-                    .on_upgrade(|mut socket| async move { while socket.recv().await.is_some() {} })
-            }),
-        );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let server = tokio::spawn(async move { axum::serve(listener, gateway).await.unwrap() });
+    let source = gateway::Gateway::start().await;
     let root = tempfile::tempdir().unwrap();
     let mut config = Config {
         data_dir: root.path().into(),
         ..Config::default()
     };
-    config.ari.url = format!("http://{address}/ari/");
+    config.gateway.url = source.url.clone();
     let secrets = Secrets {
-        ari_password: "local-test".into(),
+        ari_password: gateway::PASSWORD.into(),
         sip_password: "local-test".into(),
         api_token: None,
         openai_key: None,
@@ -136,13 +116,13 @@ async fn an_idle_event_stream_observes_gateway_readiness_changes_without_call_ev
         ntfy_token: None,
         nas_credentials: None,
     };
-    let ari = Ari::new(config.ari.clone(), secrets.ari_password.clone()).unwrap();
+    let gateway = CallGateway::new(&config.gateway, &secrets.ari_password).unwrap();
     let store = Store::open(&root.path().join("phone.sqlite"))
         .await
         .unwrap();
-    let control = Control::start(config.clone(), ari.clone(), store);
+    let control = Control::start(config.clone(), gateway.clone(), store);
     control.wait_ready().await.unwrap();
-    let app = router(config, control.clone(), ari, secrets);
+    let app = router(config, control.clone(), gateway, secrets);
     let mut request = Request::builder()
         .uri("/api/events")
         .body(Body::empty())
@@ -179,5 +159,4 @@ async fn an_idle_event_stream_observes_gateway_readiness_changes_without_call_ev
     control.maintenance(false).await.unwrap();
     status(&mut body, true).await;
     control.shutdown().await;
-    server.abort();
 }
