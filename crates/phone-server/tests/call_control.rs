@@ -1272,6 +1272,29 @@ async fn a_second_call_ends_during_maintenance_as_well() {
 }
 
 #[tokio::test]
+async fn a_call_that_the_history_refuses_never_hides_the_next_waiting_call() {
+    let gateway = Gateway::start().await;
+    let directory = tempfile::tempdir().unwrap();
+    let (config, client, store) = parts(&gateway, directory.path(), |_| {}).await;
+    let other = rusqlite::Connection::open(directory.path().join("phone.sqlite")).unwrap();
+    other
+        .execute_batch("CREATE TRIGGER refuse BEFORE INSERT ON calls BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        .unwrap();
+    let [first, second] = [1, 2].map(Uuid::from_u128);
+    gateway.offer(first, LINE, NUMBER, "home");
+    gateway.offer(second, HANDSET, "handset", NUMBER);
+    let control = Control::start(config, client, store);
+    control.wait_ready().await.unwrap();
+    let ended = async {
+        while gateway.live(second) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(PATIENCE, ended).await.unwrap();
+    assert!(gateway.live(first));
+}
+
+#[tokio::test]
 async fn a_restarted_server_leaves_the_line_to_an_unknown_conversation() {
     let gateway = Gateway::start().await;
     let directory = tempfile::tempdir().unwrap();

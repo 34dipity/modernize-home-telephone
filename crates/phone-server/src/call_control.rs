@@ -523,12 +523,11 @@ impl Actor {
             self.line = held.find_map(|call| parse(call.id.as_str()).ok());
         }
         self.open(true);
-        for call in calls {
-            if waits(&call) {
-                self.offer(call).await?;
-            }
+        let mut offered = Ok(());
+        for call in calls.into_iter().filter(waits) {
+            offered = offered.and(self.offer(call).await);
         }
-        Ok(())
+        offered
     }
 
     /// Continues the call of an earlier run, or closes it when the gateway no longer has it.
