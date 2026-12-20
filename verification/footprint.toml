@@ -3,7 +3,7 @@ window_seconds = 30
 
 [images]
 app = 312000000
-gateway = 166000000
+gateway = 183000000
 
 [started.app]
 anonymous_kib = 5376
