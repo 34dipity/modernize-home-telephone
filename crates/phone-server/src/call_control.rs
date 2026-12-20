@@ -489,6 +489,7 @@ impl Actor {
     }
 
     /// Rings every phone for an outside call, or the number that a phone dialed.
+    /// The gateway rings its own fallback after a refused choice.
     async fn choose(&mut self) -> Result<(), Failure> {
         let call = &self.active.as_ref().ok_or(Failure::NotFound)?.call;
         let (destination, kind) = if call.direction == "outbound" {
@@ -496,7 +497,9 @@ impl Actor {
         } else {
             (EVERY_PHONE, "ringing")
         };
-        self.gateway.choose(call.id, destination).await?;
+        if let Err(error) = self.gateway.choose(call.id, destination).await {
+            tracing::warn!(operation = "call_choice", code = "fallback_rings", %error);
+        }
         self.ring(kind).await
     }
 

@@ -763,3 +763,15 @@ async fn a_candidate_server_starts_in_maintenance() {
     assert!(control.ready());
     control.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_late_choice_follows_the_call_that_already_rings() {
+    let mut home = Home::start().await;
+    home.gateway
+        .refuse(Method::PUT, "destination", StatusCode::CONFLICT);
+    let id = home.offer(LINE, NUMBER);
+    assert_eq!(home.next("ringing").await.id, id);
+    assert!(home.gateway.live(id));
+    home.gateway.update(id, "connected");
+    assert_eq!(home.next("connected").await.id, id);
+}
