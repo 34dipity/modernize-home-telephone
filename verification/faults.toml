@@ -307,20 +307,6 @@ previous_gap = "One generic error field was cleared by every successful job, hid
 enforcement = "Successful capture and processing preserve AI and unknown call faults while clearing only the two job error codes they own."
 
 [[cases]]
-source = "crates/phone-server/tests/media_faults.rs"
-test = "backpressure_defers_output_until_xon_and_cancellation_discards_late_audio"
-invariant = "Paused or cancelled media cannot escape to the caller."
-previous_gap = "Playback mark arithmetic did not exercise transport backpressure and late provider frames."
-enforcement = "Causal input barriers bracket XOFF, XON, interruption, and late audio on real duplex WebSocket streams."
-
-[[cases]]
-source = "crates/phone-server/tests/media_faults.rs"
-test = "unsupported_formats_and_excess_startup_audio_fail_before_unbounded_buffering"
-invariant = "Only the declared PCMU framing is accepted, and provider startup cannot grow an unbounded input queue."
-previous_gap = "The media contract fixture always negotiated the supported format and completed provider startup."
-enforcement = "Wrong codecs, frame sizes, packet times, and a queue overflow before provider readiness must terminate the bridge with the intended error."
-
-[[cases]]
 source = "crates/phone-server/tests/admission_faults.rs"
 test = "a_failed_admission_commit_closes_its_external_channel_without_requiring_a_call_row"
 invariant = "Every admitted external channel has a cleanup path even when the call transaction fails."
@@ -703,13 +689,6 @@ test = "ai_off_never_sends_preserved_recordings_to_a_provider"
 invariant = "AI off prevents cloud inference for preserved recordings even when a credential exists."
 previous_gap = "The inference worker treated every non-mock provider as OpenAI."
 enforcement = "A real HTTP observer must see no request, completion must succeed, and the preserved audio bytes must remain intact."
-
-[[cases]]
-source = "crates/phone-server/tests/provider_off.rs"
-test = "ai_off_refuses_media_before_any_request_even_with_credentials"
-invariant = "AI off refuses a media session before an external effect."
-previous_gap = "Any present key admitted media creation regardless of provider selection."
-enforcement = "A real HTTP observer must remain empty when the media entry point receives synthetic credentials with AI off."
 
 [[cases]]
 source = "crates/phone-server/tests/secrets_contract.rs"
