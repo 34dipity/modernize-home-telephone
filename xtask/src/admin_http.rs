@@ -18,6 +18,7 @@ pub enum Operation {
     Status,
     Calls,
     LabIncoming,
+    Hangup(uuid::Uuid),
 }
 pub struct Response {
     pub status: u16,
@@ -38,6 +39,7 @@ impl Client {
                     .all(|byte| byte.is_ascii_alphanumeric() || b"-._".contains(&byte)),
             "invalid administration token"
         );
+        let command;
         let (method, path, body) = match operation {
             Operation::Quiesce => (
                 "POST",
@@ -53,10 +55,18 @@ impl Client {
             Operation::Ready => ("GET", "/api/admin/ready", None),
             Operation::Status => ("GET", "/api/status", None),
             Operation::Calls => ("GET", "/api/calls", None),
+            Operation::Hangup(call) => {
+                command = format!("/api/calls/{call}/commands");
+                (
+                    "POST",
+                    command.as_str(),
+                    Some(serde_json::json!({"action":"hangup"})),
+                )
+            }
             Operation::LabIncoming => (
                 "POST",
                 "/api/lab/incoming",
-                Some(serde_json::json!({"scenario":"spam"})),
+                Some(serde_json::json!({"scenario":"human"})),
             ),
         };
         let body = body.map(|body| body.to_string()).unwrap_or_default();
