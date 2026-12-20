@@ -16,6 +16,9 @@ use std::sync::Arc;
 use tokio::sync::Notify;
 
 fn wav() -> Vec<u8> {
+    recording(&[100; 160])
+}
+fn recording(samples: &[i16]) -> Vec<u8> {
     let mut bytes = std::io::Cursor::new(vec![]);
     let mut writer = hound::WavWriter::new(
         &mut bytes,
@@ -27,8 +30,8 @@ fn wav() -> Vec<u8> {
         },
     )
     .unwrap();
-    for _ in 0..160 {
-        writer.write_sample(100_i16).unwrap();
+    for sample in samples {
+        writer.write_sample(*sample).unwrap();
     }
     writer.finalize().unwrap();
     bytes.into_inner()
@@ -62,6 +65,18 @@ async fn fixture_with_provider(
     tempfile::TempDir,
     tokio::task::JoinHandle<()>,
 ) {
+    fixture_with(app, |config| config.ai.provider = provider.into()).await
+}
+
+async fn fixture_with(
+    app: Router,
+    edit: impl FnOnce(&mut Config),
+) -> (
+    Processor,
+    Store,
+    tempfile::TempDir,
+    tokio::task::JoinHandle<()>,
+) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -73,8 +88,8 @@ async fn fixture_with_provider(
         data_dir: root.path().into(),
         ..Config::default()
     };
-    config.ai.provider = provider.into();
     config.gateway.url = format!("http://{address}/");
+    edit(&mut config);
     let gateway = CallGateway::new(&config.gateway, "test-gateway-secret").unwrap();
     let processor = Processor::new_for_loopback(
         config,
