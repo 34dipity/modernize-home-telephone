@@ -66,6 +66,7 @@ pub struct Control {
 
 impl Control {
     pub fn start(config: Config, gateway: CallGateway, store: Store) -> Self {
+        store.pause_background(true);
         let (sender, receiver) = mpsc::channel(REQUEST_CAPACITY);
         let (ready, readiness) = watch::channel(false);
         let stop = CancellationToken::new();
@@ -315,6 +316,7 @@ impl Actor {
 
     async fn lose_stream(&mut self) -> Result<(), Failure> {
         self.ready.send_replace(false);
+        self.store.pause_background(true);
         self.resume().await
     }
 
@@ -351,6 +353,7 @@ impl Actor {
             }
         }
         self.ready.send_replace(true);
+        self.store.pause_background(false);
         for call in calls {
             if call.state == CallState::AwaitingDestination {
                 self.offer(call).await?;
@@ -366,7 +369,7 @@ impl Actor {
             self.store.recover(now()).await?;
             return Ok(());
         };
-        self.active = Some(Active::adopted(call, &self.config));
+        self.occupy(Some(Active::adopted(call, &self.config)));
         self.resume().await
     }
 
@@ -397,7 +400,7 @@ impl Actor {
                 ..Call::offered(offered.number.clone(), "outbound".into(), now())
             };
             self.publish(&call, "incoming").await?;
-            self.active = Some(Active::offered(call));
+            self.occupy(Some(Active::offered(call)));
             self.gateway.choose(id, &offered.number).await?;
             return self.ring("dialing").await;
         }
@@ -414,7 +417,7 @@ impl Actor {
         let rules = self.store.settings().await?.rules;
         let rule = rules.get(&call.caller).copied().unwrap_or_default();
         self.publish(&call, "incoming").await?;
-        self.active = Some(Active::offered(call));
+        self.occupy(Some(Active::offered(call)));
         if route_with_optional_reception(rule.into(), false) == Route::End {
             return self.end("number_blocked").await.map(drop);
         }
@@ -515,7 +518,7 @@ impl Actor {
             active.close_again = Some(Instant::now() + CLOSE_AGAIN_AFTER);
         }
         saved.and(freed)?;
-        self.active = None;
+        self.occupy(None);
         Ok(())
     }
 
@@ -527,6 +530,13 @@ impl Actor {
         let call = active.call.clone();
         self.publish(&call, kind).await?;
         Ok(call)
+    }
+
+    /// Keeps the recording jobs away from the call on the line.
+    fn occupy(&mut self, active: Option<Active>) {
+        self.store
+            .own_line(active.as_ref().map(|active| active.call.id));
+        self.active = active;
     }
 
     async fn publish(&self, call: &Call, kind: &str) -> Result<(), Failure> {

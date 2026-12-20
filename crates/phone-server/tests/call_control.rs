@@ -670,3 +670,27 @@ async fn a_restarted_server_limits_the_recording_from_the_start_of_the_call() {
     .await;
     assert!(restarted.elapsed() < Duration::from_millis(1500));
 }
+
+#[tokio::test]
+async fn recording_jobs_wait_for_the_gateway_and_for_the_end_of_the_call() {
+    let gateway = Gateway::start().await;
+    let directory = tempfile::tempdir().unwrap();
+    let unreachable = |config: &mut Config| config.gateway.url = "http://127.0.0.1:9/".into();
+    let control = connect(&gateway, directory.path(), unreachable).await;
+    assert!(control.store.background_paused());
+    control.shutdown().await;
+    drop(control);
+    let mut home = Home::start().await;
+    assert!(!home.control.store.background_paused());
+    let id = home.connected(LINE).await;
+    assert!(home.control.store.owns_line(id));
+    home.control.command(id, Command::Hangup).await.unwrap();
+    assert!(!home.control.store.owns_line(id));
+    home.gateway.disconnect();
+    home.until("the jobs continue without the gateway", |home| {
+        home.control.store.background_paused()
+    })
+    .await;
+    home.control.wait_ready().await.unwrap();
+    assert!(!home.control.store.background_paused());
+}
