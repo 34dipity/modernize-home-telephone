@@ -21,6 +21,30 @@ fn the_settings_of_the_old_gateway_load_and_disappear() {
 }
 
 #[test]
+fn a_changed_setting_of_the_old_gateway_never_disappears_unnoticed() {
+    for (kept, changed) in [
+        ("8088", "9099"),
+        ("username = 'homephone'", "username = 'office'"),
+        ("HOMEPHONE_ARI_PASSWORD", "OFFICE_PASSWORD"),
+        ("application = 'homephone'", "application = 'office'"),
+        ("Local/browser@home-endpoint", "PJSIP/office"),
+        ("PJSIP/handset", "PJSIP/office"),
+        ("fxo", "office"),
+    ] {
+        let config: Config = toml::from_str(&OLD_GATEWAY.replace(kept, changed)).unwrap();
+        let refusal = config.validate().unwrap_err().to_string();
+        assert!(
+            refusal.contains("the gateway no longer reads"),
+            "{changed}: {refusal}"
+        );
+    }
+    let lab = OLD_GATEWAY.replace("fxo", "lab-carrier");
+    let lab: Config =
+        toml::from_str(&lab.replace("Local/browser@home-endpoint", "PJSIP/browser")).unwrap();
+    lab.validate().unwrap();
+}
+
+#[test]
 fn a_recording_section_without_limits_allows_two_hours() {
     use phone_server::config::CallRecording;
     let section = "enabled = true\ngateway_spool_dir = '/tmp/spool'\n";

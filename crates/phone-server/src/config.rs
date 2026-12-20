@@ -258,6 +258,36 @@ impl Default for Notifications {
 }
 
 impl Config {
+    /// Accepts the values that every installation had, because other values lost their effect.
+    fn validate_old_gateway(&self) -> anyhow::Result<()> {
+        let kept = |value: &Option<String>, known: &[&str]| {
+            value.as_deref().is_none_or(|value| known.contains(&value))
+        };
+        let sip = &self.sip;
+        let browsers = ["PJSIP/browser", "Local/browser@home-endpoint"];
+        for (kept, setting) in [
+            (self.old_gateway == OldGateway::default(), "[ari]"),
+            (
+                kept(&sip.old_browser_endpoint, &browsers),
+                "sip.browser_endpoint",
+            ),
+            (
+                kept(&sip.old_handset_endpoint, &["PJSIP/handset"]),
+                "sip.handset_endpoint",
+            ),
+            (
+                kept(&sip.old_carrier_endpoint, &["fxo", "lab-carrier"]),
+                "sip.carrier_endpoint",
+            ),
+        ] {
+            anyhow::ensure!(
+                kept,
+                "the gateway no longer reads {setting}; remove it and set [gateway] instead"
+            );
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> anyhow::Result<()> {
         use anyhow::ensure;
         ensure!(
@@ -300,6 +330,7 @@ impl Config {
             self.notifications.ntfy.is_none() || cfg!(feature = "plugin-ntfy"),
             "ntfy plugin is not installed"
         );
+        self.validate_old_gateway()?;
         let gateway = url::Url::parse(&self.gateway.url)?;
         ensure!(
             matches!(gateway.scheme(), "http" | "https")
