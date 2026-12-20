@@ -35,7 +35,7 @@ install -m 755 package/homephone ./homephone
 
 Initialization creates private configuration, gateway and browser passwords, administration credentials, WebRTC certificate keys, and push signing keys.
 Production initialization keeps AI off for ordinary calls.
-To enable the [AI plugin](plugins.md), select `openai` for `ai.provider` and add `OPENAI_API_KEY` to `telephone/config/secrets.env` using an editor.
+To add transcripts and summaries with the [AI plugin](plugins.md), select `openai` for `ai.provider`, set `ai.reception` to `false`, and add `OPENAI_API_KEY` to `telephone/config/secrets.env` using an editor.
 The file contains literal assignments that the server parses as data.
 The parser rejects shell syntax and duplicate assignments.
 Keep the generated credentials when changing configuration.

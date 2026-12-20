@@ -3,7 +3,7 @@
 Install the pinned tools with `mise install` and provide a Docker engine capable of running Linux ARM64 containers with host networking.
 OrbStack supplies the engine on the development Mac.
 On Linux, use Docker Engine and enable ARM64 emulation when the host architecture differs.
-The lab binds HTTP to loopback and uses a deterministic mock AI provider.
+The lab binds HTTP to loopback and writes a fixed transcript and summary instead of asking an AI provider.
 The Session Initiation Protocol (SIP) and Asterisk REST Interface (ARI) listeners also use loopback.
 It places no calls on a public telephone network.
 
@@ -15,7 +15,6 @@ The command initializes `.local/telephone` when absent, builds the app and Ruste
 Open `http://localhost:8787` to simulate incoming calls, enable browser audio, inspect history, and replay recordings.
 Grant microphone access before starting browser calls.
 Simulated callers use an authenticated loopback SIP endpoint and play the bundled caller audio.
-The mock classifies configured scenarios after one second of `PCMU` input, independently of WebSocket message partitioning.
 The browser command runs pinned Chromium on the same Linux loopback network as the gateway and supplies a microphone recording.
 
 ```sh
@@ -28,11 +27,11 @@ mise x -- just deployment
 The browser command starts a bounded SIPp responder using the User Datagram Protocol (UDP) on loopback port 5070.
 The responder echoes Real-time Transport Protocol (RTP) media on port 6000.
 The fixture leaves the adjacent control port closed while the browser checks the echoed audio.
-The browser suite verifies outgoing calls, incoming takeover, hold, resume, read aloud, spam handling, recording, accessibility, and narrow layout.
+The browser suite verifies outgoing calls, answered incoming calls, hold, resume, number rules, recording, accessibility, and narrow layout.
 SIPp must report exactly one completed dialog and no failed or active call.
 
 Deployment rehearsal requires an idle mock installation built from the current sources.
-It creates a sample recording, replaces the running service, rejects an invalid candidate, recovers an interrupted update, and boots a restored installation with a different identity.
+It registers a simulated handset that answers a sample call, keeps the recording, replaces the running service, rejects an invalid candidate, recovers an interrupted update, and boots a restored installation with a different identity.
 The rehearsal compares recording hashes and returns service to the original lab installation.
 Artifacts remain under `.cache/deployment` for inspection.
 

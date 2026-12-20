@@ -4,22 +4,24 @@ The host owns line admission, call transitions, gateway channels and bridges, pe
 Optional implementations live in independent Rust crates.
 Each plugin must remain independent of the server, administration tool, and other plugins.
 The fast gate checks the dependency graph and compiles every host feature combination with warnings refused.
-It also runs the server tests without optional features, and tests that need AI reception declare the `plugin-ai` feature.
+It also runs the server tests without optional features.
 Without that feature, the default AI provider is `disabled`.
 
 The `plugin-ai` Cargo feature selects `phone-plugin-ai`.
-Select `openai` for `ai.provider` and provide its credentials to enable reception.
+Select `openai` for `ai.provider`, set `ai.reception` to `false`, and provide the credentials to add a transcript and a summary to each recorded call.
+The server no longer answers calls by itself, so it refuses settings that ask for the AI reception.
+The [reception decision](adr/ring-the-household-for-every-accepted-call.md) explains the change.
 The `plugin-ntfy` feature selects `phone-plugin-ntfy`.
 Add `notifications.ntfy` and its publisher token to enable incoming-call publication.
 The `plugin-nas` feature selects `phone-plugin-nas`.
-Explicit `recording` configuration enables handset recording independently of AI reception.
+Explicit `recording` configuration enables call recording independently of `plugin-ai`.
 Add `recording.nas` and its credentials to transfer verified audio to the NAS.
 The `plugin-phonebook` feature selects `phone-plugin-phonebook`.
 Run `sync-phonebook` to name incoming callers from a local [Public Phonebook](phonebook.md) copy.
 
 All four implementations are available in the standard image.
 Production initialization keeps AI off and omits explicit call recording configuration.
-Explicit block rules still apply, and unanswered calls end without voicemail.
+Explicit block rules still apply, and unanswered calls end without a recorded message.
 
 ```toml
 [ai]
@@ -27,7 +29,6 @@ provider = "disabled"
 ```
 
 Build without optional implementations, or select the required plugins.
-The minimal build retains shared media contract types.
 
 ```sh
 mise x -- cargo build --locked -p phone-server --no-default-features

@@ -118,8 +118,6 @@ The catalog's completeness check applies to its declared Rust test inventory.
 
 Admission tests reject a SQLite insert before a call row exists and observe cleanup of the original external channel.
 Readiness tests keep REST responsive while the event stream or reconciliation fails.
-An external-media test delays the exact Stasis event, rejects premature bridge attachment, and sends an unrelated channel event first.
-The production event consumer updates readiness independently of the serialized controller, so waiting for Stasis can't block delivery of the event needed to continue.
 [Asterisk's `applications` resource](https://docs.asterisk.org/Latest_API/API_Documentation/Asterisk_REST_Interface/Applications_REST_API/) supplies the ownership boundary used during reconciliation.
 
 Provider-response tests inject authentication, rate-limit, server, schema, fixed-length overflow, and streamed overflow faults.
@@ -216,7 +214,7 @@ The gate requires every generated mutant to trigger a test failure or a compilat
 `just mutants` then runs `just plugin-mutants`, which changes every decision of the archive, notification, and phonebook plugins and runs their native tests.
 Both Rust campaigns refuse a report that lacks a caught change in a named source.
 The tool leaves macro arguments unchanged, so an `ensure!` condition needs its own accepted and refused cases.
-The AI reception plugin and the telephone server have no mutation campaign.
+The AI plugin and the telephone server have no mutation campaign.
 Their native fault tests and the real service rehearsals remain their only challenge.
 `just web-mutants` uses Stryker on the frontend's pure timeline reducer and recording duration and capacity conversion functions.
 It uses per-test coverage and the pinned TypeScript checker.
@@ -381,14 +379,7 @@ The independent retention theorem checks the decision for arbitrary numeric limi
 
 ## Keep readiness evidence specific
 
-A successful channel creation response establishes an identifier before the gateway delivers the corresponding `StasisStart` event.
-The earlier gateway fixture returned success for bridge attachment immediately, so the test omitted the ordering constraint of the real server.
-The delayed-event fixture now makes premature attachment return a conflict.
-An unrelated Stasis event can't release the readiness wait, and disconnect resets the live inventory.
-The Rusterisk browser suite supplies a complementary observation of the full event, channel, bridge, and media path.
-The native exact-identity contract avoids depending on a favorable scheduler delay to expose the race.
-
-Administrative readiness also needs a narrower meaning than an HTTP server accepting requests.
+Administrative readiness needs a narrower meaning than an HTTP server accepting requests.
 The candidate gate checks an initialized event consumer and completed gateway reconciliation, including a candidate intentionally paused for an update.
 A responsive endpoint of the Asterisk REST Interface (ARI) must fail readiness when its event WebSocket is missing.
 Recording workers start paused and remain paused until reconciliation establishes the resource inventory.
@@ -398,9 +389,9 @@ Fault fixtures preserve the responsive REST endpoint while independently breakin
 AI status has a different evidence source.
 The status field reports whether the provider configuration has credentials, and the interface labels that field as configuration.
 The field makes no claim about an established paid provider connection.
-The mock lab exercises request framing, audio transfer, tool argument validation, and routing decisions without supplying the provider's actual model behavior.
+The mock lab writes a fixed transcript and summary without supplying the provider's actual model behavior.
 Provider authentication errors and malformed replies have their own injected tests and error states.
-A real account, model response, Japanese speech quality, and network latency remain observations for provider acceptance.
+A real account, model response, transcription quality, and network latency remain observations for provider acceptance.
 
 ## Preserve restart decisions
 
@@ -437,8 +428,8 @@ Neither an informative error string nor a successful rollback state alone establ
 
 The optional-reception harness quantifies every call rule and both availability values without input assumptions.
 It checks the production routing function: unavailable reception preserves ordinary ringing, and explicit blocking remains effective.
-The proof doesn't establish that the host reports actual plugin availability correctly.
-Native HTTP observers check automatic-answer refusal, media isolation, preserved recordings, and unavailable ntfy credentials.
+The host always reports the reception as unavailable, because the server no longer answers calls by itself.
+Native HTTP observers check automatic-answer refusal, preserved recordings, and unavailable ntfy credentials.
 The dependency gate rejects plugins that depend on the host or another plugin and checks each host feature combination.
 Compiled plugins share process memory, so the routing proof establishes no process-crash isolation.
 Real handset behavior and notification receipt require installation observations.
