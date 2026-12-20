@@ -775,3 +775,21 @@ async fn a_late_choice_follows_the_call_that_already_rings() {
     home.gateway.update(id, "connected");
     assert_eq!(home.next("connected").await.id, id);
 }
+
+#[tokio::test]
+async fn a_call_that_the_history_refuses_waits_for_the_fallback_of_the_gateway() {
+    let mut home = Home::start().await;
+    let refused = Uuid::new_v4();
+    let database = home.directory.path().join("phone.sqlite");
+    let other = rusqlite::Connection::open(database).unwrap();
+    let refuse = format!(
+        "CREATE TRIGGER refuse BEFORE INSERT ON calls WHEN NEW.id='{refused}' BEGIN SELECT RAISE(ABORT, 'refused'); END"
+    );
+    other.execute_batch(&refuse).unwrap();
+    home.gateway.offer(refused, LINE, NUMBER, "home");
+    let next = home.offer(LINE, NUMBER);
+    assert_eq!(home.next("ringing").await.id, next);
+    assert!(home.gateway.live(refused), "the caller lost the connection");
+    assert!(home.gateway.choices(refused).is_empty());
+    assert!(home.stored(refused).await.is_none());
+}
