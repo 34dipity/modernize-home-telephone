@@ -770,6 +770,24 @@ async fn recording_jobs_wait_for_the_gateway_and_for_the_end_of_the_call() {
     assert!(!home.control.store.background_paused());
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_ready_telephone_already_runs_its_recording_jobs() {
+    const ROUNDS: usize = 500;
+    let home = Home::start().await;
+    for round in 0..ROUNDS {
+        home.control.maintenance(true).await.unwrap();
+        let observed = home.control.clone();
+        let observer = tokio::task::spawn_blocking(move || {
+            while !observed.ready() {
+                std::hint::spin_loop();
+            }
+            observed.store.background_paused()
+        });
+        home.control.maintenance(false).await.unwrap();
+        assert!(!observer.await.unwrap(), "round {round}");
+    }
+}
+
 #[tokio::test]
 async fn maintenance_lets_the_phones_ring_and_dial_without_a_history() {
     let mut home = Home::start().await;

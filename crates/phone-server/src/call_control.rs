@@ -387,11 +387,12 @@ impl Actor {
     }
 
     /// Accepts calls and recording jobs while the gateway is known and no maintenance runs.
+    /// Whoever waits for the readiness then finds the jobs in the matching state.
     fn open(&self, known: bool) {
-        self.initialized.send_replace(known);
         let ready = known && !self.maintenance;
-        self.ready.send_replace(ready);
         self.store.pause_background(!ready);
+        self.initialized.send_replace(known);
+        self.ready.send_replace(ready);
     }
 
     async fn lose_stream(&mut self) -> Result<(), Failure> {
