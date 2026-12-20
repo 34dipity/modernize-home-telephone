@@ -65,85 +65,122 @@ fn check_counters(report: &str, outgoing: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub struct Carrier {
-    name: String,
+/// A SIPp telephone on the loopback address of the lab, where each telephone needs its own ports.
+struct Line {
+    report: &'static str,
+    signaling: &'static str,
+    control: &'static str,
+    media: &'static str,
 }
-impl Carrier {
-    pub fn start(directory: &Path) -> anyhow::Result<Self> {
+const CARRIER_LINE: Line = Line {
+    report: "sip",
+    signaling: "5070",
+    control: "5072",
+    media: "6000",
+};
+
+impl Line {
+    fn run(
+        &self,
+        directory: &Path,
+        lifetime: &[&str],
+        role: &[&str],
+        limit: &str,
+    ) -> anyhow::Result<()> {
         use std::os::unix::fs::MetadataExt as _;
-        crate::operations::private_directory(directory)?;
         let identity = image()?;
         let metadata = std::fs::metadata(directory)?;
-        let name = format!("homephone-sip-{}", uuid::Uuid::new_v4());
-        let fixture = Self { name };
+        let sandbox = [
+            "--network",
+            "host",
+            "--read-only",
+            "--tmpfs",
+            "/tmp:rw,nosuid,nodev,size=16m",
+            "--workdir",
+            CONTAINER_WORK_DIRECTORY,
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+            "--cpus",
+            "1",
+            "--memory",
+            "128m",
+            "--memory-swap",
+            "128m",
+            "--pids-limit",
+            "64",
+            "--user",
+            &format!("{}:{}", metadata.uid(), metadata.gid()),
+            "--mount",
+            &format!(
+                "type=bind,source={},target=/artifacts",
+                std::fs::canonicalize(directory)?.display()
+            ),
+            &identity,
+        ];
+        let report = format!("/artifacts/{}.csv", self.report);
+        let behavior = [
+            "-i",
+            LOOPBACK_ADDRESS,
+            "-bind_local",
+            "-p",
+            self.signaling,
+            "-ci",
+            LOOPBACK_ADDRESS,
+            "-cp",
+            self.control,
+            "-mi",
+            LOOPBACK_ADDRESS,
+            "-mp",
+            self.media,
+            "-rtp_echo",
+            "-nostdin",
+            "-m",
+            "1",
+            "-timeout",
+            limit,
+            "-timeout_error",
+            "-trace_stat",
+            "-fd",
+            "1",
+            "-stf",
+            &report,
+        ];
         crate::operations::run(
             "docker",
-            &[
-                "run",
-                "--detach",
-                "--name",
-                &fixture.name,
-                "--network",
-                "host",
-                "--read-only",
-                "--tmpfs",
-                "/tmp:rw,nosuid,nodev,size=16m",
-                "--workdir",
-                CONTAINER_WORK_DIRECTORY,
-                "--cap-drop",
-                "ALL",
-                "--security-opt",
-                "no-new-privileges",
-                "--cpus",
-                "1",
-                "--memory",
-                "128m",
-                "--memory-swap",
-                "128m",
-                "--pids-limit",
-                "64",
-                "--user",
-                &format!("{}:{}", metadata.uid(), metadata.gid()),
-                "--mount",
-                &format!(
-                    "type=bind,source={},target=/artifacts",
-                    std::fs::canonicalize(directory)?.display()
-                ),
-                &identity,
-                "-sn",
-                "uas",
-                "-i",
-                LOOPBACK_ADDRESS,
-                "-bind_local",
-                "-p",
-                "5070",
-                "-ci",
-                LOOPBACK_ADDRESS,
-                "-cp",
-                "5072",
-                "-mi",
-                LOOPBACK_ADDRESS,
-                "-mp",
-                "6000",
-                "-rtp_echo",
-                "-nostdin",
-                "-m",
-                "1",
-                "-timeout",
-                "120s",
-                "-timeout_error",
-                "-trace_stat",
-                "-fd",
-                "1",
-                "-stf",
-                "/artifacts/sip.csv",
-            ],
+            &[&["run"], lifetime, &sandbox, role, &behavior].concat(),
+        )
+    }
+}
+
+struct Answerer {
+    name: String,
+    line: &'static Line,
+}
+impl Answerer {
+    fn start(
+        directory: &Path,
+        line: &'static Line,
+        role: &[&str],
+        limit: &str,
+    ) -> anyhow::Result<Self> {
+        crate::operations::private_directory(directory)?;
+        let fixture = Self {
+            name: format!("homephone-sip-{}", uuid::Uuid::new_v4()),
+            line,
+        };
+        line.run(
+            directory,
+            &["--detach", "--name", &fixture.name],
+            role,
+            limit,
         )?;
         for _ in 0..READINESS_ATTEMPTS {
             let state = fixture.state()?;
             ensure!(state["Running"] == true, "SIPp exited before readiness");
             if directory
-                .join("sip.csv")
+                .join(format!("{}.csv", line.report))
                 .metadata()
                 .is_ok_and(|metadata| metadata.len() > 0)
             {
@@ -160,7 +197,7 @@ impl Carrier {
         ensure!(output.status.success(), "SIPp container inspection failed");
         Ok(serde_json::from_slice(&output.stdout)?)
     }
-    pub fn finish(&self, directory: &Path) -> anyhow::Result<()> {
+    fn finish(&self, directory: &Path) -> anyhow::Result<()> {
         let mut completed = None;
         for _ in 0..COMPLETION_ATTEMPTS {
             let state = self.state()?;
@@ -173,20 +210,35 @@ impl Carrier {
         let output = Command::new("docker").args(["logs", &self.name]).output()?;
         let mut bytes = output.stdout;
         bytes.extend_from_slice(&output.stderr);
-        crate::operations::private_file(&directory.join("sip.log"), &bytes)?;
+        crate::operations::private_file(
+            &directory.join(format!("{}.log", self.line.report)),
+            &bytes,
+        )?;
         let state = completed.context("SIPp did not complete its dialog")?;
         ensure!(
             state["ExitCode"] == 0 && state["OOMKilled"] == false,
             "SIPp failed or did not complete"
         );
-        check_report(&std::fs::read_to_string(directory.join("sip.csv"))?)
+        check_report(&std::fs::read_to_string(
+            directory.join(format!("{}.csv", self.line.report)),
+        )?)
     }
 }
-impl Drop for Carrier {
+impl Drop for Answerer {
     fn drop(&mut self) {
         if let Err(error) = crate::operations::run("docker", &["rm", "--force", &self.name]) {
             eprintln!("SIPp fixture cleanup failed: {error:#}");
         }
+    }
+}
+
+pub struct Carrier(Answerer);
+impl Carrier {
+    pub fn start(directory: &Path) -> anyhow::Result<Self> {
+        Answerer::start(directory, &CARRIER_LINE, &["-sn", "uas"], "120s").map(Self)
+    }
+    pub fn finish(&self, directory: &Path) -> anyhow::Result<()> {
+        self.0.finish(directory)
     }
 }
 
