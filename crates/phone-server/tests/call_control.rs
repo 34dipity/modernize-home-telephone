@@ -1035,6 +1035,42 @@ async fn a_restarted_server_repeats_the_hangup_that_the_gateway_refused() {
 }
 
 #[tokio::test]
+async fn a_restarted_server_compares_the_calls_again_after_a_failed_lookup() {
+    let mut home = Home::start().await;
+    let id = home.connected(LINE).await;
+    home.gateway
+        .refuse(Method::DELETE, "call", StatusCode::SERVICE_UNAVAILABLE);
+    let refused = home.control.command(id, Command::Hangup).await;
+    assert!(refused.is_err(), "{refused:?}");
+    home.control.shutdown().await;
+    let Home {
+        gateway,
+        directory,
+        control,
+        ..
+    } = home;
+    drop(control);
+    gateway.accept();
+    let other = rusqlite::Connection::open(directory.path().join("phone.sqlite")).unwrap();
+    let saved = "SELECT payload FROM calls";
+    let saved: String = other.query_row(saved, [], |row| row.get(0)).unwrap();
+    other.execute("UPDATE calls SET payload='{}'", []).unwrap();
+    let opened = gateway.streams();
+    let control = connect(&gateway, directory.path(), |_| {}).await;
+    let repeated = async {
+        while gateway.streams() < opened + 2 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let repeated = tokio::time::timeout(PATIENCE, repeated).await.is_ok();
+    other
+        .execute("UPDATE calls SET payload=?1", [saved])
+        .unwrap();
+    assert_eq!((repeated, ends(&gateway, id).await), (true, true));
+    control.wait_ready().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_restarted_server_keeps_every_row_until_it_knows_the_calls() {
     let mut home = Home::start().await;
     let id = home.connected(LINE).await;

@@ -574,6 +574,7 @@ impl Actor {
     }
 
     /// Compares the line with the calls that the gateway still has.
+    /// The calls stay unknown until the server has read the history of each one.
     async fn reconcile(&mut self, calls: Vec<CallSnapshot>) -> Result<(), Failure> {
         let live = calls.iter().filter(|call| !ended(call));
         self.live = live
@@ -597,20 +598,23 @@ impl Actor {
         for call in &calls {
             self.limit(parse(call.id.as_str())?, call.state);
         }
+        let mut kept = Vec::new();
+        for call in calls.into_iter().filter(|call| !ended(call)) {
+            let saved = self.store.get(parse(call.id.as_str())?).await?;
+            kept.push((call, saved.is_some_and(|saved| saved.phase == Phase::Ended)));
+        }
         self.open(true);
         let mut offered = Ok(());
-        for call in calls.into_iter().filter(|call| !ended(call)) {
-            offered = offered.and(self.take_up(call).await);
+        for (call, over) in kept {
+            offered = offered.and(self.take_up(call, over).await);
         }
         offered
     }
 
     /// Offers a waiting call, and repeats a hangup that the gateway refused before a restart.
-    async fn take_up(&mut self, call: CallSnapshot) -> Result<(), Failure> {
-        let id = parse(call.id.as_str())?;
-        let saved = self.store.get(id).await?;
-        if saved.is_some_and(|saved| saved.phase == Phase::Ended) {
-            self.reject(id).await
+    async fn take_up(&mut self, call: CallSnapshot, over: bool) -> Result<(), Failure> {
+        if over {
+            self.reject(parse(call.id.as_str())?).await
         } else if waits(&call) {
             self.offer(call).await
         } else {
