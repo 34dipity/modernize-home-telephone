@@ -556,6 +556,9 @@ impl Actor {
             let held = held.find_map(|call| parse(call.id.as_str()).ok());
             self.line = held.map(Line::of);
         }
+        for call in &calls {
+            self.limit(parse(call.id.as_str())?, call.state);
+        }
         self.open(true);
         let mut offered = Ok(());
         for call in calls.into_iter().filter(waits) {
@@ -695,7 +698,9 @@ impl Actor {
     /// Limits the ringing of a call that holds the line without a history.
     fn limit(&mut self, id: Uuid, state: CallState) {
         let answer_by = self.answer_by();
-        let Some(line) = self.line.as_mut().filter(|line| line.id == id) else {
+        let active = self.active.as_ref().map(|active| active.call.id);
+        let line = self.line.as_mut().filter(|line| line.id == id);
+        let Some(line) = line.filter(|line| active != Some(line.id)) else {
             return;
         };
         match state {

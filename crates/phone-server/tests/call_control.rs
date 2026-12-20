@@ -345,6 +345,19 @@ async fn a_ringing_without_a_history_has_the_same_limit() {
 }
 
 #[tokio::test]
+async fn a_restarted_server_limits_a_ringing_without_a_history() {
+    let gateway = Gateway::start().await;
+    let id = Uuid::new_v4();
+    gateway.offer(id, LINE, NUMBER, "home");
+    gateway.update(id, "ringing");
+    let directory = tempfile::tempdir().unwrap();
+    let limit = |config: &mut Config| config.timers.ringing_seconds = 1;
+    let control = connect(&gateway, directory.path(), limit).await;
+    control.wait_ready().await.unwrap();
+    assert!(ends(&gateway, id).await);
+}
+
+#[tokio::test]
 async fn an_answer_without_a_history_ends_the_ringing_limit() {
     let home = Home::with(|config| config.timers.ringing_seconds = 1).await;
     refuse_new_rows(home.directory.path());
