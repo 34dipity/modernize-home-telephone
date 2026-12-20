@@ -12,22 +12,46 @@ fn status(address: SocketAddr, request: &str) -> String {
     response.lines().next().unwrap().to_owned()
 }
 
+/// Ends the line after a check, also when that check fails.
+struct Stop<'line>(&'line LabLine);
+impl Drop for Stop<'_> {
+    fn drop(&mut self) {
+        if let Err(error) = self.0.stop() {
+            eprintln!("the line keeps serving: {error:#}");
+        }
+    }
+}
+
+fn serving<T>(
+    dial: impl FnMut(LabCall) -> anyhow::Result<()> + Send,
+    check: impl FnOnce(SocketAddr) -> T,
+) -> T {
+    let line = LabLine::bind().unwrap();
+    assert!(line.address().ip().is_loopback());
+    std::thread::scope(|scope| {
+        let server = scope.spawn(|| line.serve(dial));
+        let stop = Stop(&line);
+        let checked = check(line.address());
+        drop(stop);
+        server.join().unwrap().unwrap();
+        checked
+    })
+}
+
 fn requested(
     requests: &[&str],
     dial: impl FnMut(LabCall) -> anyhow::Result<()> + Send,
 ) -> Vec<String> {
-    let line = LabLine::bind().unwrap();
-    assert!(line.address().ip().is_loopback());
-    std::thread::scope(|scope| {
-        let serving = scope.spawn(|| line.serve(dial));
-        let statuses = requests
-            .iter()
-            .map(|request| status(line.address(), request))
-            .collect();
-        line.stop().unwrap();
-        serving.join().unwrap().unwrap();
-        statuses
+    serving(dial, |address| {
+        let statuses = requests.iter().map(|request| status(address, request));
+        statuses.collect()
     })
+}
+
+#[test]
+fn a_failed_check_still_ends_the_line() {
+    let check = || serving(|_| Ok(()), |_| panic!("failed check"));
+    assert!(std::panic::catch_unwind(check).is_err());
 }
 
 #[test]
@@ -87,15 +111,12 @@ fn a_refused_call_reports_the_busy_line_and_keeps_serving() {
 
 #[test]
 fn a_connection_without_a_request_keeps_the_line_serving() {
-    let line = LabLine::bind().unwrap();
-    std::thread::scope(|scope| {
-        let serving = scope.spawn(|| line.serve(|_| Ok(())));
-        drop(TcpStream::connect(line.address()).unwrap());
-        assert_eq!(
-            status(line.address(), "POST /calls/1/1/1"),
-            "HTTP/1.1 202 Accepted"
-        );
-        line.stop().unwrap();
-        serving.join().unwrap().unwrap();
-    });
+    let status = serving(
+        |_| Ok(()),
+        |address| {
+            drop(TcpStream::connect(address).unwrap());
+            status(address, "POST /calls/1/1/1")
+        },
+    );
+    assert_eq!(status, "HTTP/1.1 202 Accepted");
 }
