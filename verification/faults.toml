@@ -780,6 +780,34 @@ previous_gap = "Each recording test supplied the recording settings, so the miss
 enforcement = "The test connects a call for each transcript provider, with and without its key."
 
 [[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "an_answered_call_waits_for_its_audio_without_the_ringing_limit"
+invariant = "An answer ends the ringing limit before the first audio arrives."
+previous_gap = "Each test moved from ringing directly to the conversation, so no limit ended between the answer and the audio."
+enforcement = "The test keeps an answered call without audio past its ringing limit and then connects it."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "maintenance_waits_for_a_call_without_a_history"
+invariant = "A person on any call of the gateway prevents maintenance."
+previous_gap = "The maintenance test confirmed that a call rings without a history, and never asked for another stop during that call."
+enforcement = "The server counts each call of the gateway, and the update asks again before it stops the old version."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "a_failed_comparison_with_the_gateway_is_repeated"
+invariant = "A telephone that failed to compare its calls with the gateway compares them again."
+previous_gap = "The history failures of the earlier tests started after the comparison."
+enforcement = "The test makes the history refuse the comparison and then expects readiness without another lost stream."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "an_unsaved_end_never_silences_the_next_call"
+invariant = "The phones ring for a new call while the history refuses the end of the previous call."
+previous_gap = "The locked history test unlocked the history before it offered the next call."
+enforcement = "The test offers the next call while the history still refuses each event."
+
+[[cases]]
 source = "crates/phone-server/tests/console_contract.rs"
 test = "external_scripts_cannot_silently_qualify_as_plain_settings"
 invariant = "External scripts require reviewed behavior before settings can be submitted."
@@ -1205,6 +1233,13 @@ test = "the_phone_socket_refuses_a_message_beyond_its_limit"
 invariant = "A phone message can't exceed the declared 512 KiB transport bound."
 previous_gap = "Application field checks did not restrict the communication library's much larger default message allocation."
 enforcement = "A real WebSocket peer sends the exact bound and one byte beyond it, requiring successful delivery and a capacity error respectively."
+
+[[cases]]
+source = "crates/phone-server/tests/postcall_faults.rs"
+test = "a_recording_past_its_limit_keeps_the_allowed_beginning"
+invariant = "A recording that the gateway stopped too late keeps its allowed beginning."
+previous_gap = "No test downloaded a recording past the limit, so eight refused downloads deleted the only copy."
+enforcement = "The test downloads twice the allowed length and compares the stored file with the allowed beginning."
 
 [[cases]]
 source = "crates/phone-server/tests/postcall_faults.rs"
