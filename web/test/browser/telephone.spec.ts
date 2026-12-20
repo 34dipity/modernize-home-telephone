@@ -218,7 +218,7 @@ test("real WebRTC carries known audio through an answered call, hold, and the sa
 	await expect(
 		page.getByText("ブラウザーで応答できます。", { exact: true }),
 	).toBeVisible();
-	const id = await incoming(request, "human");
+	const id = await incoming(request);
 	await expect(page.locator(".active-call")).toContainText("呼び出し中");
 	await page.getByRole("button", { name: "応答する", exact: true }).click();
 	await expect(page.locator(".active-call")).toContainText("通話中");

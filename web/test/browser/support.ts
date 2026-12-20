@@ -11,6 +11,17 @@ export const origin = "http://localhost:8787";
 const HTTP_OK = 200;
 const HTTP_ACCEPTED = 202;
 const RECORDING_COMPLETION_MS = 10000;
+const CALL_ARRIVAL_MS = 15000;
+export interface Caller {
+	number: string;
+	patienceMs: number;
+	talkMs: number;
+}
+const CALLER: Caller = {
+	number: "0312345678",
+	patienceMs: 30000,
+	talkMs: 60000,
+};
 export async function calls(request: APIRequestContext): Promise<Call[]> {
 	const response = await request.get("/api/calls");
 	expect(response.status()).toBe(HTTP_OK);
@@ -18,20 +29,25 @@ export async function calls(request: APIRequestContext): Promise<Call[]> {
 }
 export async function incoming(
 	request: APIRequestContext,
-	scenario: string,
+	caller: Partial<Caller> = {},
 ): Promise<string> {
+	const line = process.env["HOMEPHONE_LAB_LINE"];
+	if (!line) throw new Error("The lab has no telephone line");
+	const { number, patienceMs, talkMs } = { ...CALLER, ...caller };
 	const previous = new Set((await calls(request)).map((call) => call.id));
-	const response = await request.post("/api/lab/incoming", {
-		headers: { Origin: origin },
-		data: { scenario },
-	});
+	const response = await request.post(
+		`${line}/calls/${number}/${patienceMs}/${talkMs}`,
+	);
 	expect(response.status()).toBe(HTTP_ACCEPTED);
 	let id: string | undefined;
 	await expect
-		.poll(async (): Promise<string | undefined> => {
-			id = (await calls(request)).find((call) => !previous.has(call.id))?.id;
-			return id;
-		})
+		.poll(
+			async (): Promise<string | undefined> => {
+				id = (await calls(request)).find((call) => !previous.has(call.id))?.id;
+				return id;
+			},
+			{ timeout: CALL_ARRIVAL_MS },
+		)
 		.toBeDefined();
 	if (!id) throw new Error("The gateway did not admit the new call");
 	return id;
@@ -92,7 +108,7 @@ export async function recordedCall(
 	await expect(
 		page.getByText("ブラウザーで応答できます。", { exact: true }),
 	).toBeVisible();
-	const id = await incoming(request, "human");
+	const id = await incoming(request);
 	await page.getByRole("button", { name: "応答する", exact: true }).click();
 	await expect(page.locator(".active-call")).toContainText("通話中");
 	await expect

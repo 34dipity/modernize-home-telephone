@@ -97,7 +97,7 @@ test("the latest registered browser answers an allowed call after the previous b
 			.getByRole("button", { name: "ブラウザー通話を無効にする", exact: true })
 			.click();
 		await previous.close();
-		const id = await incoming(request, "spam");
+		const id = await incoming(request, { number: "999001" });
 		await expect(page.locator(".active-call")).toContainText("呼び出し中");
 		await page.getByRole("button", { name: "応答する", exact: true }).click();
 		await expect(page.locator(".active-call")).toContainText("通話中");
@@ -123,7 +123,7 @@ test("a block rule rejects a caller without recording and an earlier screen rule
 			...original,
 			rules: { ...original.rules, "999003": "block", "999001": "screen" },
 		});
-		const blocked = await incoming(request, "human");
+		const blocked = await incoming(request, { number: "999003" });
 		await expect
 			.poll(
 				async (): Promise<string | null | undefined> =>
@@ -137,7 +137,7 @@ test("a block rule rejects a caller without recording and an earlier screen rule
 		expect(
 			(await request.get(`/api/calls/${blocked}/recording`)).status(),
 		).toBe(404);
-		const screened = await incoming(request, "spam");
+		const screened = await incoming(request, { number: "999001" });
 		await expect
 			.poll(
 				async (): Promise<string | undefined> =>
@@ -261,7 +261,7 @@ test("SSE reconnect converges after missed call and deletion events without dupl
 		"接続待ち",
 		{ timeout: 20000 },
 	);
-	const id = await incoming(request, "human");
+	const id = await incoming(request);
 	await command(request, id, "hangup");
 	await context.setOffline(false);
 	await expect(history).toHaveCount(known + 1, { timeout: 15000 });
@@ -303,7 +303,7 @@ test("SIP transport loss permits explicit reconnection and an incoming call", as
 	await expect(
 		page.getByText("ブラウザーで応答できます。", { exact: true }),
 	).toBeVisible();
-	const id = await incoming(request, "human");
+	const id = await incoming(request);
 	await page.getByRole("button", { name: "応答する", exact: true }).click();
 	await expect(page.locator(".active-call")).toContainText("通話中");
 	await page.getByRole("button", { name: "電話を切る", exact: true }).click();
@@ -313,7 +313,7 @@ test("SIP transport loss permits explicit reconnection and an incoming call", as
 test("active calls reject deletion, competing origination, invalid commands, and foreign origins", async ({
 	request,
 }): Promise<void> => {
-	const id = await incoming(request, "human");
+	const id = await incoming(request);
 	await expect
 		.poll(
 			async (): Promise<string | undefined> =>
