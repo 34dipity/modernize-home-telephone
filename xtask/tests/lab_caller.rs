@@ -109,6 +109,17 @@ fn a_caller_who_gives_up_cancels_the_ringing_invitation() {
 }
 
 #[test]
+fn a_late_ringing_response_never_extends_the_patience() {
+    let scenario = call("0312345678").unwrap().scenario("line-password");
+    // SIPp starts another timeout whenever a response advances the scenario.
+    for status in [100, 180] {
+        let step =
+            format!("<recv response=\"{status}\" optional=\"true\" advance_state=\"false\" ");
+        assert!(scenario.contains(&step), "{status}");
+    }
+}
+
+#[test]
 fn a_caller_accepts_each_refusal_of_the_home() {
     let scenario = call("0312345678").unwrap().scenario("line-password");
     for status in [403, 404, 480, 486, 487, 503, 603] {

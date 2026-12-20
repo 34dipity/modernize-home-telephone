@@ -72,8 +72,9 @@ impl LabCall {
             " timeout=\"{}\" ontimeout=\"abandon\"",
             milliseconds(self.patience)
         );
+        // A response that advances the scenario starts another timeout.
         let progress = [100, 180]
-            .map(|status| format!("<recv response=\"{status}\" optional=\"true\"{patience}/>\n"))
+            .map(|status| format!("<recv response=\"{status}\" optional=\"true\" advance_state=\"false\"{patience}/>\n"))
             .concat();
         let refusals = REFUSALS
             .map(|status| {
