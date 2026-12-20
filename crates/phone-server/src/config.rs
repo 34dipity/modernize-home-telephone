@@ -8,6 +8,7 @@ const MAX_TIMER_SECONDS: u32 = 3600;
 const DEFAULT_LISTEN_ADDRESS: &str = "127.0.0.1:8787";
 const DEFAULT_PUBLIC_ORIGIN: &str = "http://localhost:8787";
 const DEFAULT_ARI_URL: &str = "http://127.0.0.1:8088/ari/";
+const DEFAULT_GATEWAY_URL: &str = "http://127.0.0.1:8088/";
 
 use serde::{Deserialize, Serialize};
 use std::{net::SocketAddr, path::PathBuf};
@@ -32,6 +33,7 @@ pub struct Config {
     pub legacy_allowed_users: Vec<String>,
     pub api_token_env: String,
     pub ari: Ari,
+    pub gateway: Gateway,
     pub ai: Ai,
     pub sip: Sip,
     pub storage: Storage,
@@ -47,6 +49,13 @@ pub struct Ari {
     pub username: String,
     pub password_env: String,
     pub application: String,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Gateway {
+    pub url: String,
+    pub username: String,
+    pub password_env: String,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -154,6 +163,7 @@ impl Default for Config {
             legacy_allowed_users: vec![],
             api_token_env: "HOMEPHONE_API_TOKEN".into(),
             ari: Ari::default(),
+            gateway: Gateway::default(),
             ai: Ai::default(),
             sip: Sip::default(),
             storage: Storage::default(),
@@ -170,6 +180,15 @@ impl Default for Ari {
             username: "homephone".into(),
             password_env: "HOMEPHONE_ARI_PASSWORD".into(),
             application: "homephone".into(),
+        }
+    }
+}
+impl Default for Gateway {
+    fn default() -> Self {
+        Self {
+            url: DEFAULT_GATEWAY_URL.into(),
+            username: "homephone".into(),
+            password_env: "HOMEPHONE_ARI_PASSWORD".into(),
         }
     }
 }
