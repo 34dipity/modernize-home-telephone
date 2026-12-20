@@ -8,9 +8,8 @@ const MAX_TONES: usize = 32;
 use crate::{
     call_gateway::CallGateway,
     config::{CallRecording, Config, valid_number},
-    controller::{Failure, now},
     directory::caller_label,
-    model::{Call, Command, Event, Phase, Recording},
+    model::{Call, Command, Event, Phase, Recording, now},
     store::Store,
 };
 use phone_core::{
@@ -29,6 +28,22 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Failure {
+    #[error("external line is busy")]
+    Busy,
+    #[error("call does not exist")]
+    NotFound,
+    #[error("operation is not allowed in this call state")]
+    InvalidTransition,
+    #[error("invalid command input")]
+    InvalidInput,
+    #[error("telephone gateway is unavailable")]
+    Unavailable,
+    #[error("telephone operation failed")]
+    Internal(#[from] anyhow::Error),
+}
 
 enum Request {
     Event(CallEvent),

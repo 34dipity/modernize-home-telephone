@@ -11,10 +11,9 @@ const DEV_LOCALHOST_ORIGIN: &str = "http://localhost:5173";
 const DEV_LOOPBACK_ORIGIN: &str = "http://127.0.0.1:5173";
 
 use crate::{
-    call_control::Control,
+    call_control::{Control, Failure},
     call_gateway::CallGateway,
     config::{Config, Mode, valid_number},
-    controller::Failure,
     model::{Call, Command, Event as CallEvent, PushSubscription, Settings},
     secrets::Secrets,
 };
@@ -398,7 +397,7 @@ async fn delete_call(
     if let Some(event) = app
         .control
         .store
-        .delete_finished(id, crate::controller::now())
+        .delete_finished(id, crate::model::now())
         .await?
     {
         tracing::info!(

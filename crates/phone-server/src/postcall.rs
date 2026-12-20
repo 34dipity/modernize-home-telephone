@@ -14,9 +14,8 @@ const INFERENCE_ENDPOINT: &str = "https://api.openai.com/v1/";
 use crate::{
     call_gateway::CallGateway,
     config::Config,
-    controller::now,
     maintenance::remove_if_exists,
-    model::{Call, Recording, Transcript},
+    model::{Call, Recording, Transcript, now},
     store::Store,
 };
 use anyhow::{Context, ensure};

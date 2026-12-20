@@ -1,4 +1,4 @@
-use crate::{config::Gateway as GatewayConfig, controller::Failure};
+use crate::{call_control::Failure, config::Gateway as GatewayConfig};
 use phone_core::home::RECORDINGS_ACCOUNT;
 use reqwest::{
     Method, StatusCode,

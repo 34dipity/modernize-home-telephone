@@ -7,8 +7,7 @@ use futures_util::StreamExt;
 use phone_server::{
     call_gateway::CallGateway,
     config::Config,
-    controller::now,
-    model::{Call, Phase, Recording},
+    model::{Call, Phase, Recording, now},
     postcall::Processor,
     store::Store,
 };

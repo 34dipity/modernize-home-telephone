@@ -308,7 +308,7 @@ async fn a_hold_plays_music_to_the_outside_person() {
 }
 
 use axum::http::{Method, StatusCode};
-use phone_server::controller::Failure;
+use phone_server::call_control::Failure;
 
 #[tokio::test]
 async fn a_refused_hold_leaves_the_conversation_connected() {
