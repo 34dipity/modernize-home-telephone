@@ -120,6 +120,24 @@ fn secret_files_are_data_and_reject_ambiguous_assignments() {
 }
 
 #[test]
+fn a_secret_file_supplies_its_values_and_an_empty_value_is_missing() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("secrets.env");
+    let config = Config {
+        api_token_env: "CONTRACT_FILE_API_TOKEN".into(),
+        ..Config::default()
+    };
+    for (value, expected) in [
+        ("a".repeat(32), Some("a".repeat(32))),
+        (String::new(), None),
+    ] {
+        std::fs::write(&path, format!("CONTRACT_FILE_API_TOKEN={value}\n")).unwrap();
+        let loaded = Secrets::load_with_file(&config, Some(&path)).unwrap();
+        assert_eq!(loaded.api_token, expected);
+    }
+}
+
+#[test]
 fn literal_secret_files_preserve_password_whitespace() {
     let values = parse_file("  # Comment\r\nTOKEN= value with spaces \r\n").unwrap();
     assert_eq!(values["TOKEN"], " value with spaces ");

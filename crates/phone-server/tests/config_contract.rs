@@ -11,6 +11,25 @@ fn browser_calls_use_registered_sip_for_new_and_existing_configurations() {
     assert_eq!(custom.browser_endpoint, "PJSIP/office");
 }
 
+#[test]
+fn a_recording_section_without_limits_allows_two_hours() {
+    use phone_server::config::CallRecording;
+    let section = "enabled = true\ngateway_spool_dir = '/tmp/spool'\n";
+    let default: CallRecording = toml::from_str(section).unwrap();
+    assert_eq!(default.max_seconds, 7200);
+    assert_eq!(default.maximum_bytes(), 115_204_096);
+    let shorter: CallRecording = toml::from_str(&format!("{section}max_seconds = 60\n")).unwrap();
+    assert_eq!(shorter.maximum_bytes(), 964_096);
+}
+
+#[test]
+fn an_archive_section_without_a_port_uses_the_file_sharing_port() {
+    use phone_server::config::Nas;
+    let section = "archive_id = '36b82de3-b456-44b3-bd31-d7c2fe71f460'\nserver = 'nas.invalid'\nshare = 'home'\ndirectory = 'telephone'\nusername_env = 'NAS_USERNAME'\npassword_env = 'NAS_PASSWORD'\n";
+    let default: Nas = toml::from_str(section).unwrap();
+    assert_eq!(default.port, 445);
+}
+
 #[cfg(feature = "plugin-nas")]
 #[test]
 fn nas_directory_segments_match_the_archive_adapters_input_limits() {

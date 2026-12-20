@@ -96,6 +96,44 @@ async fn quota_accounts_for_recordings_beyond_the_history_page_and_expiry_never_
 }
 
 #[tokio::test]
+async fn old_events_leave_only_under_a_limited_retention() {
+    for (retention_days, remaining) in [(0, 1), (1, 0)] {
+        let directory = tempfile::tempdir().unwrap();
+        let config = Config {
+            data_dir: directory.path().into(),
+            ..Config::default()
+        };
+        let store = Store::open(&directory.path().join("phone.sqlite"))
+            .await
+            .unwrap();
+        store
+            .set_settings(&Settings {
+                retention_days: Some(retention_days),
+                ..Settings::default()
+            })
+            .await
+            .unwrap();
+        let call = Call::offered("123".into(), "inbound".into(), 1);
+        store.save(&call, "offered", 1).await.unwrap();
+        maintenance::enforce(&store, &config, 10 * 86400)
+            .await
+            .unwrap();
+        let events = store.events_after(0).await.unwrap();
+        assert_eq!(events.len(), remaining, "{retention_days}");
+    }
+}
+
+#[tokio::test]
+async fn only_a_missing_recording_counts_as_removed() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("call.wav");
+    maintenance::remove_if_exists(&path).await.unwrap();
+    tokio::fs::create_dir(&path).await.unwrap();
+    assert!(maintenance::remove_if_exists(&path).await.is_err());
+    assert!(path.is_dir());
+}
+
+#[tokio::test]
 async fn recording_quota_evicts_old_finished_audio_and_preserves_the_active_call() {
     let directory = tempfile::tempdir().unwrap();
     let config = Config {
@@ -200,4 +238,33 @@ fn wav_chunks_preserve_samples_and_refuse_unsupported_audio() {
     writer.write_sample(0_i16).unwrap();
     writer.finalize().unwrap();
     assert!(phone_server::postcall::wav_chunk(&path, 0).is_err());
+}
+
+#[test]
+fn a_long_recording_is_read_in_ten_minute_parts() {
+    const PART: u32 = 8000 * 600;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("long.wav");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 8000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+    for _ in 0..PART {
+        writer.write_sample(0_i16).unwrap();
+    }
+    writer.write_sample(700_i16).unwrap();
+    writer.finalize().unwrap();
+    let (_, count) = phone_server::postcall::wav_chunk(&path, 0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(count, u64::from(PART));
+    let (bytes, count) = phone_server::postcall::wav_chunk(&path, count)
+        .unwrap()
+        .unwrap();
+    assert_eq!(count, 1);
+    let mut reader = hound::WavReader::new(std::io::Cursor::new(bytes)).unwrap();
+    assert_eq!(reader.samples::<i16>().next().unwrap().unwrap(), 700);
 }
