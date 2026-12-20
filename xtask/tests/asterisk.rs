@@ -20,6 +20,9 @@ fn rusterisk_configuration_uses_explicit_authenticated_transports() {
             "[{endpoint}]\ntype=aor\nmax_contacts=1\nremove_existing=yes\n"
         )));
     }
+    assert!(sip.contains("[lab-carrier]\n"));
+    assert!(!sip.contains("[lab-caller]"));
+    assert!(!files["extensions.conf"].contains("[home-lab]"));
     assert!(!sip.contains("type=global"));
     assert!(!files["rtp.conf"].contains("icesupport="));
     assert!(files["musiconhold.conf"].contains("directory=moh\n"));
