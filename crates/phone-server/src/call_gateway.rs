@@ -1,6 +1,9 @@
 use crate::{config::Gateway as GatewayConfig, controller::Failure};
 use phone_core::home::RECORDINGS_ACCOUNT;
-use reqwest::Method;
+use reqwest::{
+    Method,
+    header::{ETAG, IF_MATCH},
+};
 use rusterisk_client::{
     CallEvents, CallId, CallSnapshot, ChooseDestination, Client, Error, MediaRequest,
 };
@@ -56,6 +59,21 @@ impl CallGateway {
         archive
             .and_then(reqwest::Response::error_for_status)
             .map_err(|error| refused("recording", &error))
+    }
+
+    /// Removes a recording from the gateway after the home stored it.
+    pub async fn release_recording(&self, name: &str) -> Result<(), Failure> {
+        let stored = self.archive(Method::HEAD, name)?.send().await;
+        let stored = stored
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|error| refused("release", &error))?;
+        let generation = stored.headers().get(ETAG).ok_or(Failure::Unavailable)?;
+        let release = self.archive(Method::DELETE, name)?;
+        let released = release.header(IF_MATCH, generation).send().await;
+        released
+            .and_then(reqwest::Response::error_for_status)
+            .map(drop)
+            .map_err(|error| refused("release", &error))
     }
 
     fn archive(&self, method: Method, name: &str) -> Result<reqwest::RequestBuilder, Failure> {

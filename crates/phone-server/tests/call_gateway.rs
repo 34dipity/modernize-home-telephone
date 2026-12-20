@@ -46,3 +46,29 @@ async fn a_recording_comes_from_the_archive_of_the_gateway() {
     let expected = (Method::GET, path, RECORDINGS_ACCOUNT.to_owned());
     assert_eq!(*requests.lock().unwrap(), [expected]);
 }
+
+/// An archive that releases a recording only for the generation that it reports.
+async fn release(stored: StatusCode, released: StatusCode) -> bool {
+    let generation = "\"0123456789abcdef0123456789abcdef\"";
+    let answer = move |method: Method, headers: HeaderMap| async move {
+        let matches = headers.get("if-match").is_some_and(|tag| tag == generation);
+        let status = match method {
+            Method::HEAD => stored,
+            Method::DELETE if matches => released,
+            _ => StatusCode::PRECONDITION_REQUIRED,
+        };
+        (status, [("etag", generation)])
+    };
+    let client = serve(Router::new().fallback(any(answer))).await;
+    client.release_recording("hp-1").await.is_ok()
+}
+
+#[tokio::test]
+async fn the_gateway_releases_the_recording_that_it_reports() {
+    use StatusCode as Status;
+    assert!(release(Status::OK, Status::NO_CONTENT).await);
+    for refusal in [Status::CONFLICT, Status::SERVICE_UNAVAILABLE] {
+        assert!(!release(Status::OK, refusal).await, "{refusal}");
+        assert!(!release(refusal, Status::NO_CONTENT).await, "{refusal}");
+    }
+}
