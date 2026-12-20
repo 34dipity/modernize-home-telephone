@@ -745,6 +745,37 @@ async fn a_call_that_waits_for_the_server_rings_after_the_connection() {
     control.shutdown().await;
 }
 
+/// Keeps a call that an earlier server saved, and that the gateway still offers.
+async fn remembered(gateway: &Gateway, directory: &Path) -> Uuid {
+    let store = Store::open(&directory.join("phone.sqlite")).await.unwrap();
+    let call = Call::offered(NUMBER.into(), "inbound".into(), phone_server::model::now());
+    store
+        .save(&call, "incoming", call.started_at)
+        .await
+        .unwrap();
+    gateway.offer(call.id, LINE, NUMBER, "home");
+    call.id
+}
+
+async fn kinds(control: &Control) -> Vec<String> {
+    let events = control.store.events_after(0).await.unwrap();
+    events.into_iter().map(|event| event.kind).collect()
+}
+
+#[tokio::test]
+async fn a_restarted_server_rings_the_call_that_it_only_saved() {
+    let gateway = Gateway::start().await;
+    let directory = tempfile::tempdir().unwrap();
+    let id = remembered(&gateway, directory.path()).await;
+    let control = connect(&gateway, directory.path(), |_| {}).await;
+    gateway.wait_choice(id).await;
+    control.wait_ready().await.unwrap();
+    control.shutdown().await;
+    assert!(gateway.live(id), "the caller lost the connection");
+    assert_eq!(gateway.choices(id), ["200"]);
+    assert_eq!(kinds(&control).await, ["incoming", "ringing"]);
+}
+
 impl Home {
     /// Starts the telephone server again on the same data.
     async fn restart(self, edit: impl FnOnce(&mut Config)) -> Self {

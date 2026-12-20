@@ -503,8 +503,11 @@ impl Actor {
 
     async fn offer(&mut self, offered: CallSnapshot) -> Result<(), Failure> {
         let id = parse(offered.id.as_str())?;
-        let active = self.active.as_ref();
-        if active.is_some_and(|active| self.live.contains(&active.call.id)) {
+        let active = self.active.as_ref().map(|active| &active.call);
+        if active.is_some_and(|call| call.id == id && call.phase != Phase::Ended) {
+            return self.choose().await;
+        }
+        if active.is_some_and(|call| self.live.contains(&call.id)) {
             return self.hang_up(id).await;
         }
         let dialed = [HANDSET, BROWSER].contains(&offered.from.as_str());
