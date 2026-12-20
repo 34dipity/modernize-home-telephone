@@ -677,7 +677,11 @@ impl Actor {
             caller_label: label,
             ..Call::offered(number, direction.into(), now())
         };
-        self.publish(&call, "incoming").await?;
+        let saved = self.publish(&call, "incoming").await;
+        if blocked && saved.is_err() {
+            self.reject(id).await?;
+        }
+        saved?;
         self.occupy(Some(Active::offered(call)));
         self.route(blocked).await
     }

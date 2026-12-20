@@ -148,6 +148,20 @@ async fn a_blocked_number_ends_without_ringing() {
 }
 
 #[tokio::test]
+async fn a_blocked_number_ends_even_when_the_history_refuses_it() {
+    let home = Home::start().await;
+    let settings = Settings {
+        rules: [(NUMBER.into(), Rule::Block)].into(),
+        ..Settings::default()
+    };
+    home.control.store.set_settings(&settings).await.unwrap();
+    refuse_new_rows(home.directory.path());
+    let id = home.offer(LINE, NUMBER);
+    assert!(ends(&home.gateway, id).await);
+    assert!(home.gateway.choices(id).is_empty());
+}
+
+#[tokio::test]
 async fn a_caller_without_a_number_stays_anonymous() {
     for caller in ["", "Restricted", "0312 345678"] {
         let mut home = Home::start().await;
