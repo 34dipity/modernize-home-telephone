@@ -601,3 +601,16 @@ async fn a_restarted_server_closes_a_call_that_the_gateway_no_longer_has() {
     assert_eq!(ended.phase, Phase::Ended);
     assert_eq!(ended.reason.as_deref(), Some("service_restart"));
 }
+
+#[tokio::test]
+async fn a_restarted_server_keeps_the_conversation() {
+    let mut home = Home::start().await;
+    let id = home.connected(LINE).await;
+    let before = home.stored(id).await;
+    let home = home.restart(|_| {}).await;
+    assert!(home.gateway.live(id));
+    assert_eq!(home.stored(id).await, before);
+    let ended = home.control.command(id, Command::Hangup).await.unwrap();
+    assert_eq!(ended.reason.as_deref(), Some("local_hangup"));
+    assert!(!home.gateway.live(id));
+}

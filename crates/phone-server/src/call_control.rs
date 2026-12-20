@@ -325,10 +325,15 @@ impl Actor {
             .as_ref()
             .filter(|active| active.call.phase != Phase::Ended)
         {
-            let id = active.call.id.to_string();
-            if calls.iter().all(|call| call.id.as_str() != id) {
+            if listed(&calls, active.call.id).is_none() {
                 self.end("gateway_disconnected").await?;
             }
+        }
+        if self.active.is_none() {
+            let unfinished = self.store.unfinished().await?;
+            self.active = unfinished
+                .filter(|call| listed(&calls, call.id).is_some())
+                .map(Active::offered);
         }
         if self.active.is_none() {
             self.store.recover(now()).await?;
@@ -506,6 +511,11 @@ impl Actor {
         tracing::info!(operation = "call_state", call_id = %call.id, phase = ?call.phase, event = kind, event_id = event.id);
         Ok(())
     }
+}
+
+fn listed(calls: &[CallSnapshot], id: Uuid) -> Option<&CallSnapshot> {
+    let id = id.to_string();
+    calls.iter().find(|call| call.id.as_str() == id)
 }
 
 fn parse(id: &str) -> Result<Uuid, Failure> {

@@ -485,6 +485,15 @@ impl Store {
         .await
     }
 
+    /// The call that an earlier run left, of which the schema keeps one at most.
+    pub async fn unfinished(&self) -> anyhow::Result<Option<Call>> {
+        self.with(|connection| {
+            let unfinished = "SELECT payload FROM calls WHERE ended_at IS NULL";
+            Ok(read_calls(connection, unfinished)?.pop())
+        })
+        .await
+    }
+
     pub async fn recover(&self, now: u64) -> anyhow::Result<usize> {
         self.with(move |connection| {
             let transaction = connection.transaction()?;
