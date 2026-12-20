@@ -638,6 +638,30 @@ async fn a_call_that_ended_without_the_stream_ends_after_the_reconnection() {
 }
 
 #[tokio::test]
+async fn a_failed_comparison_with_the_gateway_is_repeated() {
+    let mut home = Home::start().await;
+    let id = home.connected(LINE).await;
+    let database = home.directory.path().join("phone.sqlite");
+    let other = rusqlite::Connection::open(database).unwrap();
+    other
+        .execute_batch("CREATE TRIGGER refuse BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        .unwrap();
+    home.gateway.forget(id);
+    home.gateway.disconnect();
+    // The server asks the gateway to end the call after the history refused the end.
+    home.until("the comparison never failed", |home| {
+        let mut requests = home.gateway.requests().into_iter();
+        requests.any(|request| request.method == Method::DELETE)
+    })
+    .await;
+    assert!(!home.control.ready());
+    other.execute_batch("DROP TRIGGER refuse").unwrap();
+    home.control.wait_ready().await.unwrap();
+    let next = home.offer(LINE, NUMBER);
+    assert_eq!(home.next("ringing").await.id, next);
+}
+
+#[tokio::test]
 async fn a_lost_stream_never_hides_a_refused_hangup() {
     let mut home = Home::start().await;
     let id = home.connected(LINE).await;

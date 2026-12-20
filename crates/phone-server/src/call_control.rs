@@ -23,7 +23,7 @@ use rusterisk_client::{
 };
 use std::{collections::HashSet, sync::Arc, time::Duration};
 use tokio::{
-    sync::{broadcast, mpsc, oneshot, watch},
+    sync::{Notify, broadcast, mpsc, oneshot, watch},
     time::Instant,
 };
 use tokio_util::sync::CancellationToken;
@@ -120,6 +120,7 @@ impl Control {
                 stopped: stopped.clone(),
             }),
         };
+        let reconnect = Arc::new(Notify::new());
         let actor = Actor {
             config,
             gateway: gateway.clone(),
@@ -130,13 +131,14 @@ impl Control {
             transcripts: start.transcripts,
             active: None,
             live: HashSet::new(),
+            reconnect: reconnect.clone(),
         };
         let running = actor.run(receiver, stop.clone());
         tokio::spawn(async move {
             running.await;
             stopped.cancel();
         });
-        tokio::spawn(follow(gateway, sender, stop));
+        tokio::spawn(follow(gateway, sender, reconnect, stop));
         control
     }
 
@@ -245,6 +247,8 @@ struct Actor {
     active: Option<Active>,
     /// Every call of the gateway, with or without a history.
     live: HashSet<Uuid>,
+    /// Requests a new list of the calls.
+    reconnect: Arc<Notify>,
 }
 
 impl Actor {
@@ -264,6 +268,9 @@ impl Actor {
                 Some(Request::Event(event)) => {
                     if let Err(error) = self.event(event).await {
                         tracing::warn!(operation = "gateway_event", code = "event_failed", %error);
+                        if !*self.initialized.borrow() {
+                            self.reconnect.notify_one();
+                        }
                     }
                 }
                 Some(Request::Lost) => {
@@ -729,7 +736,12 @@ async fn expired(deadline: Option<(Instant, Due)>) -> Due {
 }
 
 /// Passes each event of the gateway to the actor, and connects again after a lost stream.
-async fn follow(gateway: CallGateway, sender: mpsc::Sender<Request>, stop: CancellationToken) {
+async fn follow(
+    gateway: CallGateway,
+    sender: mpsc::Sender<Request>,
+    reconnect: Arc<Notify>,
+    stop: CancellationToken,
+) {
     loop {
         let connection = tokio::select! {
             () = stop.cancelled() => return,
@@ -739,6 +751,7 @@ async fn follow(gateway: CallGateway, sender: mpsc::Sender<Request>, stop: Cance
             loop {
                 let event = tokio::select! {
                     () = stop.cancelled() => return,
+                    () = reconnect.notified() => break,
                     event = events.next() => event,
                 };
                 let Ok(Some(event)) = event else { break };
