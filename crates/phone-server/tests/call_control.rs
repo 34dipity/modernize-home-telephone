@@ -146,3 +146,27 @@ async fn a_caller_without_a_number_stays_anonymous() {
         assert_eq!(home.next("incoming").await.caller, "anonymous", "{caller}");
     }
 }
+
+#[cfg(feature = "plugin-phonebook")]
+#[tokio::test]
+async fn the_directory_names_an_outside_caller() {
+    let mut home = Home::start().await;
+    let label = "さくら病院（病院・診療所）";
+    let dialed = phone_core::DialNumber::parse(b"0775511234").unwrap();
+    let number = phone_core::directory::NationalNumber::from_dial(dialed).unwrap();
+    phone_plugin_phonebook::install(
+        home.directory.path(),
+        &"1".repeat(64),
+        &"2".repeat(64),
+        1,
+        &[(number, label.into())],
+    )
+    .unwrap();
+    home.offer(LINE, "+81775511234");
+    let offered = home.next("incoming").await;
+    assert_eq!(offered.caller_label.as_deref(), Some(label));
+    assert_eq!(
+        home.next("ringing").await.caller_label,
+        offered.caller_label
+    );
+}

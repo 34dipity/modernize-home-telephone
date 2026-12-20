@@ -6,6 +6,7 @@ use crate::{
     call_gateway::CallGateway,
     config::{Config, valid_number},
     controller::{Failure, now},
+    directory::caller_label,
     model::{Call, Event},
     store::Store,
 };
@@ -41,7 +42,7 @@ pub struct Control {
 }
 
 impl Control {
-    pub fn start(_config: Config, gateway: CallGateway, store: Store) -> Self {
+    pub fn start(config: Config, gateway: CallGateway, store: Store) -> Self {
         let (sender, receiver) = mpsc::channel(REQUEST_CAPACITY);
         let (ready, readiness) = watch::channel(false);
         let stop = CancellationToken::new();
@@ -55,6 +56,7 @@ impl Control {
             }),
         };
         let actor = Actor {
+            config,
             gateway: gateway.clone(),
             store: control.store.clone(),
             ready,
@@ -81,6 +83,7 @@ struct Active {
 }
 
 struct Actor {
+    config: Config,
     gateway: CallGateway,
     store: Store,
     ready: watch::Sender<bool>,
@@ -130,6 +133,7 @@ impl Actor {
         };
         let call = Call {
             id,
+            caller_label: caller_label(&self.config.data_dir, &caller).await,
             ..Call::offered(caller, "inbound".into(), now())
         };
         let rules = self.store.settings().await?.rules;
