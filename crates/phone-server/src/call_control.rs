@@ -303,27 +303,28 @@ impl Actor {
 
     async fn connect(&mut self) -> Result<(), Failure> {
         self.allowed(Action::Connect)?;
-        if self
-            .config
-            .recording
-            .as_ref()
-            .is_some_and(|recording| recording.enabled)
-        {
-            let active = self.active.as_mut().ok_or(Failure::NotFound)?;
-            let id = active.call.id;
-            self.gateway
-                .media(
-                    id,
-                    &MediaRequest::Record {
-                        name: recording_name(id)?,
-                    },
-                )
-                .await?;
-            active.call.recording = Recording::Pending;
+        let recording = self.record().await?;
+        if let Some(active) = &mut self.active {
+            active.call.recording = recording;
         }
-        self.transition(Action::Connect, "connected")
-            .await
-            .map(drop)
+        self.transition(Action::Connect, "connected").await?;
+        Ok(())
+    }
+
+    async fn record(&self) -> Result<Recording, Failure> {
+        let settings = self.config.recording.as_ref();
+        if !settings.is_some_and(|recording| recording.enabled) {
+            return Ok(Recording::None);
+        }
+        let room = crate::recordings::capacity(&self.config, &self.store).await;
+        if !room.unwrap_or(false) {
+            return Ok(failed("local_capacity"));
+        }
+        let id = self.active.as_ref().ok_or(Failure::NotFound)?.call.id;
+        let name = recording_name(id)?;
+        let request = MediaRequest::Record { name };
+        self.gateway.media(id, &request).await?;
+        Ok(Recording::Pending)
     }
 
     /// Ends the call in the gateway after its end entered the history.
@@ -360,6 +361,12 @@ impl Actor {
 
 fn identity(call: &CallSnapshot) -> Result<Uuid, Failure> {
     Uuid::parse_str(call.id.as_str()).map_err(|_| Failure::InvalidInput)
+}
+
+fn failed(reason: &str) -> Recording {
+    Recording::Failed {
+        reason: reason.into(),
+    }
 }
 
 fn recording_name(id: Uuid) -> Result<ChannelId, Failure> {

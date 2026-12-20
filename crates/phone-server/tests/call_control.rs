@@ -380,3 +380,22 @@ async fn a_conversation_is_recorded_after_both_people_can_talk() {
     let record = json!({"operation": "record", "name": format!("hp-{id}")});
     assert_eq!(home.gateway.media(id), [record]);
 }
+
+#[tokio::test]
+async fn a_full_store_leaves_the_conversation_without_a_recording() {
+    let mut home = Home::with(|config| recorded(config, 60)).await;
+    let filled = home.directory.path().join("spool/filled.wav");
+    std::fs::File::create(filled)
+        .unwrap()
+        .set_len(1 << 20)
+        .unwrap();
+    let mut settings = home.control.store.settings().await.unwrap();
+    settings.recording_limit_bytes = Some(1 << 20);
+    home.control.store.set_settings(&settings).await.unwrap();
+    let id = home.connected(LINE).await;
+    let failed = Recording::Failed {
+        reason: "local_capacity".into(),
+    };
+    assert_eq!(home.stored(id).await.unwrap().recording, failed);
+    assert!(home.gateway.media(id).is_empty());
+}
