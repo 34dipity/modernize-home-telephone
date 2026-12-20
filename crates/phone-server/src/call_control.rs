@@ -21,7 +21,11 @@ use rusterisk_client::{
     CallEvent, CallSide, CallSnapshot, CallState, MediaRequest,
     api::{ChannelId, SoundId},
 };
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 use tokio::{
     sync::{Notify, broadcast, mpsc, oneshot, watch},
     time::Instant,
@@ -157,6 +161,7 @@ impl Control {
             active: None,
             line: None,
             live: HashSet::new(),
+            rejected: HashMap::new(),
             reconnect: reconnect.clone(),
         };
         let running = actor.run(receiver, stop.clone());
@@ -248,6 +253,7 @@ struct Active {
 }
 
 enum Due {
+    Reject(Uuid),
     Close,
     Answer,
     Recording,
@@ -294,6 +300,8 @@ struct Actor {
     line: Option<Uuid>,
     /// Every call of the gateway, with or without a history.
     live: HashSet<Uuid>,
+    /// Each rejected call that the gateway kept, and when the server tries again.
+    rejected: HashMap<Uuid, Instant>,
     /// Requests a new list of the calls.
     reconnect: Arc<Notify>,
 }
@@ -421,18 +429,19 @@ impl Actor {
 
     /// The earliest moment at which the call needs attention.
     fn deadline(&self) -> Option<(Instant, Due)> {
-        let active = self.active.as_ref()?;
-        let close = active.close_again.map(|at| (at, Due::Close));
-        let answer = active.answer_by.map(|at| (at, Due::Answer));
-        let recording = active.record_until.map(|at| (at, Due::Recording));
-        [close, answer, recording]
-            .into_iter()
-            .flatten()
-            .min_by_key(|(at, _)| *at)
+        let active = self.active.iter().flat_map(|active| {
+            let close = active.close_again.map(|at| (at, Due::Close));
+            let answer = active.answer_by.map(|at| (at, Due::Answer));
+            let recording = active.record_until.map(|at| (at, Due::Recording));
+            [close, answer, recording].into_iter().flatten()
+        });
+        let rejected = self.rejected.iter().map(|(id, at)| (*at, Due::Reject(*id)));
+        active.chain(rejected).min_by_key(|(at, _)| *at)
     }
 
     async fn expire(&mut self, due: Due) -> Result<(), Failure> {
         match due {
+            Due::Reject(id) => self.reject(id).await,
             Due::Close => self.close().await,
             Due::Answer => self.end("no_answer").await.map(drop),
             Due::Recording => self.stop_recording().await,
@@ -563,13 +572,13 @@ impl Actor {
     async fn offer(&mut self, offered: CallSnapshot) -> Result<(), Failure> {
         let id = parse(offered.id.as_str())?;
         if self.service == Service::Closing {
-            return self.hang_up(id).await;
+            return self.reject(id).await;
         }
         let active = self.active.as_ref().map(|active| &active.call);
         let known = active.is_some_and(|call| call.id == id && call.phase != Phase::Ended);
         let finished = active.is_some_and(|call| call.id == id) && !known;
         if finished || self.holds_line().is_some_and(|line| line != id) {
-            return self.hang_up(id).await;
+            return self.reject(id).await;
         }
         self.line = Some(id);
         let dialed = [HANDSET, BROWSER].contains(&offered.from.as_str());
@@ -588,7 +597,7 @@ impl Actor {
         if self.service == Service::Maintenance || self.active.is_some() {
             let destination = if dialed { &number } else { HANDSET };
             return if blocked {
-                self.hang_up(id).await
+                self.reject(id).await
             } else {
                 self.gateway.choose(id, destination).await.map(drop)
             };
@@ -715,6 +724,19 @@ impl Actor {
         self.gateway.end(id).await?;
         self.live.remove(&id);
         Ok(())
+    }
+
+    /// Ends a call that never gets the line, and tries a refused end again later.
+    async fn reject(&mut self, id: Uuid) -> Result<(), Failure> {
+        self.rejected.remove(&id);
+        if !self.live.contains(&id) {
+            return Ok(());
+        }
+        let ended = self.hang_up(id).await;
+        if ended.is_err() {
+            self.rejected.insert(id, Instant::now() + TRY_AGAIN_AFTER);
+        }
+        ended
     }
 
     /// Ends the call in the history and in the gateway.

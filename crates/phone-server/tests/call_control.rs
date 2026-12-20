@@ -1295,6 +1295,25 @@ async fn a_call_that_the_history_refuses_never_hides_the_next_waiting_call() {
 }
 
 #[tokio::test]
+async fn a_refused_rejection_is_repeated() {
+    let mut home = Home::start().await;
+    let first = home.connected(LINE).await;
+    home.gateway
+        .refuse(Method::DELETE, "call", StatusCode::SERVICE_UNAVAILABLE);
+    let second = home.offer(HANDSET, NUMBER);
+    home.until("the server never rejects the second call", |home| {
+        let mut requests = home.gateway.requests().into_iter();
+        requests.any(|request| request.method == Method::DELETE)
+    })
+    .await;
+    home.gateway.accept();
+    home.until("the second call stays", |home| !home.gateway.live(second))
+        .await;
+    assert!(home.gateway.live(first));
+    assert_eq!(home.stored(second).await, None);
+}
+
+#[tokio::test]
 async fn a_restarted_server_leaves_the_line_to_an_unknown_conversation() {
     let gateway = Gateway::start().await;
     let directory = tempfile::tempdir().unwrap();
