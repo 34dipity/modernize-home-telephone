@@ -308,7 +308,7 @@ impl Actor {
 
     async fn event(&mut self, event: CallEvent) -> Result<(), Failure> {
         match event {
-            CallEvent::Snapshot { calls } => self.reconcile(&calls).await,
+            CallEvent::Snapshot { calls } => self.reconcile(calls).await,
             CallEvent::Incoming { call } => self.offer(call).await,
             CallEvent::Updated { call } => self.update(&call).await,
             CallEvent::RecordingFinished { id, stored, .. } if !stored => {
@@ -319,7 +319,7 @@ impl Actor {
     }
 
     /// Compares the line with the calls that the gateway still has.
-    async fn reconcile(&mut self, calls: &[CallSnapshot]) -> Result<(), Failure> {
+    async fn reconcile(&mut self, calls: Vec<CallSnapshot>) -> Result<(), Failure> {
         if let Some(active) = self
             .active
             .as_ref()
@@ -331,6 +331,11 @@ impl Actor {
             }
         }
         self.ready.send_replace(true);
+        for call in calls {
+            if call.state == CallState::AwaitingDestination {
+                self.offer(call).await?;
+            }
+        }
         Ok(())
     }
 

@@ -556,3 +556,15 @@ async fn shutdown_releases_the_database_before_returning() {
         drop(Store::open(&database).await.unwrap());
     }
 }
+
+#[tokio::test]
+async fn a_call_that_waits_for_the_server_rings_after_the_connection() {
+    let gateway = Gateway::start().await;
+    let directory = tempfile::tempdir().unwrap();
+    let id = Uuid::new_v4();
+    gateway.offer(id, LINE, NUMBER, "home");
+    let control = connect(&gateway, directory.path(), |_| {}).await;
+    gateway.wait_choice(id).await;
+    assert_eq!(gateway.choices(id), ["200"]);
+    control.shutdown().await;
+}
