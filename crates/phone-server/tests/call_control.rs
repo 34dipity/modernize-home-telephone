@@ -543,6 +543,19 @@ async fn a_refused_stop_of_the_recording_is_repeated() {
 }
 
 #[tokio::test]
+async fn a_recording_that_already_finished_needs_no_stop() {
+    let mut home = Home::with(|config| recorded(config, 1)).await;
+    let id = home.connected(LINE).await;
+    home.gateway.send(&json!({
+        "event": "recording_finished", "id": id, "name": format!("hp-{id}"), "stored": true,
+    }));
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let record = json!({"operation": "record", "name": format!("hp-{id}")});
+    assert_eq!(home.gateway.media(id), [record]);
+    assert_eq!(home.stored(id).await.unwrap().recording, Recording::Pending);
+}
+
+#[tokio::test]
 async fn a_recording_that_the_gateway_lost_counts_as_failed() {
     for ended in [false, true] {
         let mut home = Home::with(|config| recorded(config, 60)).await;

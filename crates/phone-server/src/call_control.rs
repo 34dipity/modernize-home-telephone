@@ -428,10 +428,18 @@ impl Actor {
                 }
                 self.update(&call).await
             }
-            CallEvent::RecordingFinished { id, stored, .. } if !stored => {
-                self.lose_recording(parse(id.as_str())?).await
+            CallEvent::RecordingFinished { id, stored, .. } => {
+                let id = parse(id.as_str())?;
+                if let Some(active) = self.active.as_mut().filter(|active| active.call.id == id) {
+                    active.record_until = None;
+                }
+                if stored {
+                    Ok(())
+                } else {
+                    self.lose_recording(id).await
+                }
             }
-            CallEvent::RecordingFinished { .. } | CallEvent::Digit { .. } => Ok(()),
+            CallEvent::Digit { .. } => Ok(()),
         }
     }
 
@@ -475,7 +483,6 @@ impl Actor {
     async fn lose_recording(&mut self, id: Uuid) -> Result<(), Failure> {
         let lost = failed("recording_unavailable");
         if let Some(active) = self.active.as_mut().filter(|active| active.call.id == id) {
-            active.record_until = None;
             active.call.recording = lost;
             let call = active.call.clone();
             return self.publish(&call, "recording").await;
