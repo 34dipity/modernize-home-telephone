@@ -1,8 +1,9 @@
-use crate::sip_fixture::LabCall;
+use super::{CALLER_SETUP, CallerLine, Handset, LabCall, gateway_password};
 use anyhow::{Context, ensure};
 use std::{
     io::{Read as _, Write as _},
     net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
+    path::{Path, PathBuf},
     time::Duration,
 };
 
@@ -94,4 +95,36 @@ impl LabLine {
         TcpStream::connect(self.listener.local_addr()?)?.write_all(STOP.as_bytes())?;
         Ok(())
     }
+}
+
+/// Lets the handset ring until the caller gives up, and requires that the ringing then stops.
+pub fn abandoned_call(
+    directory: &Path,
+    password: &str,
+    callers: &mut CallerLine,
+) -> anyhow::Result<[PathBuf; 2]> {
+    let handset = Handset::ringing(directory, password)?;
+    callers.dial(&LabCall::new(
+        "0312345678",
+        Duration::from_secs(5),
+        Duration::ZERO,
+    )?)?;
+    handset
+        .finish(directory)
+        .context("the handset kept ringing after the caller gave up")?;
+    callers.finish()?;
+    Ok(["csv", "log"].map(|kind| directory.join(format!("handset.{kind}"))))
+}
+
+pub fn lab_call(directory: &Path, number: &str, patience: u64, talk: u64) -> anyhow::Result<()> {
+    crate::manager::require_lab(directory)?;
+    let call = LabCall::new(
+        number,
+        Duration::from_secs(patience),
+        Duration::from_secs(talk),
+    )?;
+    let artifacts = Path::new(".cache/lab-calls").join(uuid::Uuid::new_v4().to_string());
+    let mut line = CallerLine::new(&artifacts, gateway_password(directory)?);
+    line.dial(&call)?;
+    line.finish_within(call.longest() + CALLER_SETUP)
 }

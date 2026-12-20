@@ -2,7 +2,7 @@ use std::{
     io::{Read as _, Write as _},
     net::{SocketAddr, TcpStream},
 };
-use xtask::{lab_line::LabLine, sip_fixture::LabCall};
+use xtask::sip_fixture::{LabCall, LabLine};
 
 fn status(address: SocketAddr, request: &str) -> String {
     let mut stream = TcpStream::connect(address).unwrap();
