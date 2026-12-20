@@ -1,9 +1,11 @@
 mod authentication;
+mod caller;
 mod network;
 pub use authentication::{
     check_channel, check_connected, held_settings, run as authenticate_gateway, scenario,
     shipped_settings,
 };
+pub use caller::LabCall;
 
 const IMAGE_ID_LENGTH: usize = 71;
 const IMAGE_ID_PREFIX_LENGTH: usize = 7;
