@@ -1,5 +1,5 @@
 FROM rust:1.100.0-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea AS gateway
-ADD --checksum=sha256:f357c4d13cef7e1c3aa7a87531f44d4f65820b2d0549df9edecf0a4c80bee27f https://codeload.github.com/P4suta/Rusterisk/tar.gz/10900fb7320e43f48b58bcc122b20bf9c7408c21 /tmp/rusterisk.tar.gz
+ADD --checksum=sha256:3afeab1cdaa831aa1283e85968ba168723b59dec209f3d8467e2c2e7bebc7366 https://codeload.github.com/P4suta/Rusterisk/tar.gz/385fa54d76a8cab8c8ac001e3f22a580ca720bf3 /tmp/rusterisk.tar.gz
 ADD --checksum=sha256:0c8447e7bba9701467b5ac6155d157aa9e309e71af4981f78bd4b9176107f553 https://github.com/Kitware/CMake/releases/download/v4.5.0/cmake-4.5.0-linux-aarch64.tar.gz /tmp/cmake.tar.gz
 RUN mkdir /opt/cmake && tar -xzf /tmp/cmake.tar.gz --strip-components=1 -C /opt/cmake
 ENV PATH="/opt/cmake/bin:${PATH}"
