@@ -3,7 +3,7 @@ mod gateway;
 
 use gateway::{Gateway, PASSWORD};
 use phone_server::{
-    call_control::Control,
+    call_control::{Control, Start},
     call_gateway::CallGateway,
     config::Config,
     model::{Call, Event, Phase},
@@ -432,6 +432,39 @@ async fn a_conversation_is_recorded_after_both_people_can_talk() {
     assert_eq!(home.gateway.media(id), [record]);
 }
 
+#[cfg(feature = "plugin-ai")]
+#[tokio::test]
+async fn a_transcript_needs_a_recording_without_a_recording_section() {
+    for (provider, key, expected) in [
+        ("mock", false, Recording::Pending),
+        ("openai", true, Recording::Pending),
+        ("openai", false, Recording::None),
+        ("disabled", true, Recording::None),
+    ] {
+        let gateway = Gateway::start().await;
+        let directory = tempfile::tempdir().unwrap();
+        let provide = |config: &mut Config| config.ai.provider = provider.into();
+        let (config, client, store) = parts(&gateway, directory.path(), provide).await;
+        let start = Start {
+            maintenance: false,
+            transcripts: config.ai.transcribes(key),
+        };
+        let control = Control::start_with(config, client, store, start);
+        control.wait_ready().await.unwrap();
+        let mut home = Home {
+            events: control.events.subscribe(),
+            gateway,
+            control,
+            directory,
+        };
+        home.offer(LINE, NUMBER);
+        let id = home.next("ringing").await.id;
+        home.gateway.update(id, "connected");
+        let connected = home.next("connected").await;
+        assert_eq!(connected.recording, expected, "{provider} {key}");
+    }
+}
+
 #[tokio::test]
 async fn a_full_store_leaves_the_conversation_without_a_recording() {
     let mut home = Home::with(|config| recorded(config, 60)).await;
@@ -792,7 +825,15 @@ async fn a_candidate_server_starts_in_maintenance() {
     let gateway = Gateway::start().await;
     let directory = tempfile::tempdir().unwrap();
     let (config, client, store) = parts(&gateway, directory.path(), |_| {}).await;
-    let control = Control::start_quiesced(config, client, store, true);
+    let control = Control::start_with(
+        config,
+        client,
+        store,
+        Start {
+            maintenance: true,
+            transcripts: false,
+        },
+    );
     let reconciled = async {
         while !control.initialized() {
             tokio::time::sleep(Duration::from_millis(5)).await;

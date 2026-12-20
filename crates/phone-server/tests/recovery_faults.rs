@@ -4,8 +4,12 @@ mod gateway;
 use axum::http::{Method, Request, StatusCode};
 use gateway::{Gateway, PASSWORD};
 use phone_server::{
-    app::router, call_control::Control, call_gateway::CallGateway, config::Config,
-    secrets::Secrets, store::Store,
+    app::router,
+    call_control::{Control, Start},
+    call_gateway::CallGateway,
+    config::Config,
+    secrets::Secrets,
+    store::Store,
 };
 use std::time::Duration;
 use tower::ServiceExt;
@@ -40,7 +44,15 @@ impl Candidate {
         let database = directory.path().join("phone.sqlite");
         let store = Store::open(&database).await.unwrap();
         let client = CallGateway::new(&config.gateway, PASSWORD).unwrap();
-        let control = Control::start_quiesced(config.clone(), client.clone(), store, true);
+        let control = Control::start_with(
+            config.clone(),
+            client.clone(),
+            store,
+            Start {
+                maintenance: true,
+                transcripts: false,
+            },
+        );
         Self {
             app: router(config, control.clone(), client, secrets),
             control,

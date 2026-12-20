@@ -7,7 +7,7 @@ const MAX_TONES: usize = 32;
 
 use crate::{
     call_gateway::CallGateway,
-    config::{CallRecording, Config, valid_number},
+    config::{Config, valid_number},
     directory::caller_label,
     model::{Call, Command, Event, Phase, Recording, now},
     store::Store,
@@ -76,6 +76,15 @@ impl Drop for Interface {
     }
 }
 
+/// What the server knows before it follows the calls.
+#[derive(Clone, Copy, Debug)]
+pub struct Start {
+    /// Another server still answers the calls.
+    pub maintenance: bool,
+    /// Each conversation needs a recording for its transcript.
+    pub transcripts: bool,
+}
+
 /// The telephone line of the home.
 #[derive(Clone)]
 pub struct Control {
@@ -86,16 +95,14 @@ pub struct Control {
 
 impl Control {
     pub fn start(config: Config, gateway: CallGateway, store: Store) -> Self {
-        Self::start_quiesced(config, gateway, store, false)
+        let start = Start {
+            maintenance: false,
+            transcripts: config.ai.transcribes(false),
+        };
+        Self::start_with(config, gateway, store, start)
     }
 
-    /// Starts under maintenance when another server still answers the calls.
-    pub fn start_quiesced(
-        config: Config,
-        gateway: CallGateway,
-        store: Store,
-        maintenance: bool,
-    ) -> Self {
+    pub fn start_with(config: Config, gateway: CallGateway, store: Store, start: Start) -> Self {
         store.pause_background(true);
         let (sender, receiver) = mpsc::channel(REQUEST_CAPACITY);
         let (ready, readiness) = watch::channel(false);
@@ -119,7 +126,8 @@ impl Control {
             store: control.store.clone(),
             ready,
             initialized,
-            maintenance,
+            maintenance: start.maintenance,
+            transcripts: start.transcripts,
             active: None,
         };
         let running = actor.run(receiver, stop.clone());
@@ -208,11 +216,8 @@ impl Active {
         let until = |limit: Duration| Instant::now() + limit.saturating_sub(started);
         Self {
             answer_by: (call.phase == Phase::Ringing).then(|| until(patience)),
-            record_until: config
-                .recording
-                .as_ref()
-                .filter(|_| call.recording == Recording::Pending)
-                .map(|recording| until(recording.limit())),
+            record_until: (call.recording == Recording::Pending)
+                .then(|| until(config.recording_limit())),
             ..Self::offered(call)
         }
     }
@@ -235,6 +240,7 @@ struct Actor {
     ready: watch::Sender<bool>,
     initialized: watch::Sender<bool>,
     maintenance: bool,
+    transcripts: bool,
     active: Option<Active>,
 }
 
@@ -557,10 +563,10 @@ impl Actor {
 
     async fn connect(&mut self) -> Result<(), Failure> {
         let recording = self.record().await?;
-        let limit = self.config.recording.as_ref().map(CallRecording::limit);
+        let limit = self.config.recording_limit();
         if let Some(active) = &mut self.active {
             active.record_until = match recording {
-                Recording::Pending => limit.map(|limit| Instant::now() + limit),
+                Recording::Pending => Some(Instant::now() + limit),
                 _ => None,
             };
             active.call.recording = recording;
@@ -571,7 +577,7 @@ impl Actor {
 
     async fn record(&self) -> Result<Recording, Failure> {
         let settings = self.config.recording.as_ref();
-        if !settings.is_some_and(|recording| recording.enabled) {
+        if !settings.map_or(self.transcripts, |recording| recording.enabled) {
             return Ok(Recording::None);
         }
         let room = crate::recordings::capacity(&self.config, &self.store).await;

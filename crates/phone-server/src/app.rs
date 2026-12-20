@@ -338,8 +338,7 @@ async fn status(State(app): State<Arc<App>>) -> Json<Status> {
     Json(service_status(&app))
 }
 fn service_status(app: &App) -> Status {
-    let ai = app.config.ai.provider == "mock"
-        || (app.config.ai.provider == "openai" && app.secrets.openai_key.is_some());
+    let ai = app.config.ai.transcribes(app.secrets.openai_key.is_some());
     let recording = app.config.recording.as_ref();
     Status {
         instance_id: app.config.instance_id,

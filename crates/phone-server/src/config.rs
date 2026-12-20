@@ -104,10 +104,25 @@ fn maximum_recording_seconds() -> u32 {
     7200
 }
 
-impl CallRecording {
-    pub fn limit(&self) -> std::time::Duration {
-        std::time::Duration::from_secs(self.max_seconds.into())
+impl Ai {
+    /// Reports whether this installation adds a transcript to each recorded call.
+    pub fn transcribes(&self, key: bool) -> bool {
+        cfg!(feature = "plugin-ai")
+            && (self.provider == "mock" || (self.provider == "openai" && key))
     }
+}
+
+impl Config {
+    /// The longest recording of one call.
+    pub fn recording_limit(&self) -> std::time::Duration {
+        let recording = self.recording.as_ref();
+        let seconds =
+            recording.map_or_else(maximum_recording_seconds, |recording| recording.max_seconds);
+        std::time::Duration::from_secs(seconds.into())
+    }
+}
+
+impl CallRecording {
     pub fn maximum_bytes(&self) -> u64 {
         u64::from(self.max_seconds) * 16000 + 4096
     }

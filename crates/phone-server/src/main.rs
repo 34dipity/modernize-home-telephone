@@ -2,7 +2,7 @@ use anyhow::Context;
 use clap::{Parser, Subcommand};
 use phone_server::{
     app::{ApiDoc, router},
-    call_control::Control,
+    call_control::{Control, Start},
     call_gateway::CallGateway,
     config::Config,
     secrets::Secrets,
@@ -155,14 +155,13 @@ async fn main() -> anyhow::Result<()> {
         );
     }
     let gateway = CallGateway::new(&config.gateway, &secrets.gateway_password)?;
-    let control = Control::start_quiesced(
-        config.clone(),
-        gateway.clone(),
-        store.clone(),
-        std::env::var("HOMEPHONE_START_QUIESCED").as_deref() == Ok("1")
+    let start = Start {
+        maintenance: std::env::var("HOMEPHONE_START_QUIESCED").as_deref() == Ok("1")
             || std::env::var_os("HOMEPHONE_QUIESCE_FILE")
                 .is_some_and(|path| std::path::Path::new(&path).exists()),
-    );
+        transcripts: config.ai.transcribes(secrets.openai_key.is_some()),
+    };
+    let control = Control::start_with(config.clone(), gateway.clone(), store.clone(), start);
     let stop = tokio_util::sync::CancellationToken::new();
     let processor = phone_server::postcall::Processor::new(
         config.clone(),
