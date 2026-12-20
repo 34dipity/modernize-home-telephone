@@ -78,6 +78,17 @@ const CARRIER_LINE: Line = Line {
     control: "5072",
     media: "6000",
 };
+const HANDSET_LINE: Line = Line {
+    report: "handset",
+    signaling: "5080",
+    control: "5082",
+    media: "6010",
+};
+const HANDSET_REGISTRATION: Line = Line {
+    report: "handset-registration",
+    ..HANDSET_LINE
+};
+const GATEWAY_ADDRESS: &str = "127.0.0.1:5060";
 
 impl Line {
     fn run(
@@ -236,6 +247,58 @@ pub struct Carrier(Answerer);
 impl Carrier {
     pub fn start(directory: &Path) -> anyhow::Result<Self> {
         Answerer::start(directory, &CARRIER_LINE, &["-sn", "uas"], "120s").map(Self)
+    }
+    pub fn finish(&self, directory: &Path) -> anyhow::Result<()> {
+        self.0.finish(directory)
+    }
+}
+
+/// The lab handset, which answers one call and waits for the gateway to end it.
+pub struct Handset(Answerer);
+impl Handset {
+    pub fn register(directory: &Path, password: &str) -> anyhow::Result<Self> {
+        crate::operations::private_directory(directory)?;
+        for (line, scenario) in [
+            (
+                &HANDSET_REGISTRATION,
+                scenario(
+                    "handset",
+                    true,
+                    true,
+                    true,
+                    password,
+                    std::time::Duration::ZERO,
+                ),
+            ),
+            (&HANDSET_LINE, authentication::HANDSET_ANSWER.to_owned()),
+        ] {
+            crate::operations::private_file(
+                &directory.join(format!("{}.xml", line.report)),
+                scenario.as_bytes(),
+            )?;
+        }
+        HANDSET_REGISTRATION.run(
+            directory,
+            &["--rm"],
+            &[
+                GATEWAY_ADDRESS,
+                "-auth_uri",
+                GATEWAY_ADDRESS,
+                "-sf",
+                "/artifacts/handset-registration.xml",
+            ],
+            "8s",
+        )?;
+        check_client_report(&std::fs::read_to_string(
+            directory.join("handset-registration.csv"),
+        )?)?;
+        Answerer::start(
+            directory,
+            &HANDSET_LINE,
+            &["-sf", "/artifacts/handset.xml"],
+            "60s",
+        )
+        .map(Self)
     }
     pub fn finish(&self, directory: &Path) -> anyhow::Result<()> {
         self.0.finish(directory)

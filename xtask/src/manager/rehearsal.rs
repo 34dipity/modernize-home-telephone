@@ -2,6 +2,7 @@ const HTTP_OK: u16 = 200;
 const HTTP_ACCEPTED: u16 = 202;
 const CALL_COMPLETION_ATTEMPTS: usize = 120;
 const CALL_POLL_INTERVAL_MS: u64 = 100;
+const SAMPLE_LENGTH: std::time::Duration = std::time::Duration::from_secs(1);
 
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -78,34 +79,55 @@ fn calls(installation: &Installation) -> anyhow::Result<Vec<serde_json::Value>> 
         response.body.context("missing lab history")?,
     )?)
 }
-fn sample(installation: &Installation) -> anyhow::Result<uuid::Uuid> {
+fn new_call(
+    installation: &Installation,
+    known: &BTreeSet<String>,
+    expected: impl Fn(&serde_json::Value) -> bool,
+) -> anyhow::Result<uuid::Uuid> {
+    for _ in 0..CALL_COMPLETION_ATTEMPTS {
+        for call in calls(installation)? {
+            let id = call["id"].as_str().context("invalid sample identity")?;
+            if !known.contains(id) && expected(&call) {
+                return Ok(uuid::Uuid::parse_str(id)?);
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(CALL_POLL_INTERVAL_MS));
+    }
+    anyhow::bail!("the sample call did not reach its expected state")
+}
+fn sample(installation: &Installation, directory: &Path) -> anyhow::Result<uuid::Uuid> {
     let previous = calls(installation)?;
     ensure!(
         previous.iter().all(|call| call["phase"] == "ended"),
         "lab rehearsal requires an idle line"
     );
-    let known: BTreeSet<_> = previous
+    let known = previous
         .iter()
-        .filter_map(|call| call["id"].as_str())
+        .filter_map(|call| call["id"].as_str().map(str::to_owned))
         .collect();
+    let secrets = std::fs::read_to_string(installation.directory.join("config/secrets.env"))?;
+    let password = secrets
+        .lines()
+        .find_map(|line| line.strip_prefix("HOMEPHONE_GATEWAY_PASSWORD="))
+        .context("missing gateway secret")?;
+    let handset = crate::sip_fixture::Handset::register(directory, password)?;
     ensure!(
         installation.client.request(Operation::LabIncoming)?.status == HTTP_ACCEPTED,
         "lab carrier refused the sample call"
     );
-    for _ in 0..CALL_COMPLETION_ATTEMPTS {
-        if let Some(call) = calls(installation)?.iter().find(|call| {
-            call["id"].as_str().is_some_and(|id| !known.contains(id))
-                && call["phase"] == "ended"
-                && call["processing"] == "complete"
-                && call["recording"]["status"] == "available"
-        }) {
-            return Ok(uuid::Uuid::parse_str(
-                call["id"].as_str().context("invalid sample identity")?,
-            )?);
-        }
-        std::thread::sleep(std::time::Duration::from_millis(CALL_POLL_INTERVAL_MS));
-    }
-    anyhow::bail!("the mock call did not finish and capture its recording")
+    let id = new_call(installation, &known, |call| call["phase"] == "connected")?;
+    std::thread::sleep(SAMPLE_LENGTH);
+    ensure!(
+        installation.client.request(Operation::Hangup(id))?.status == HTTP_OK,
+        "the lab refused to end the sample call"
+    );
+    new_call(installation, &known, |call| {
+        call["phase"] == "ended"
+            && call["processing"] == "complete"
+            && call["recording"]["status"] == "available"
+    })?;
+    handset.finish(directory)?;
+    Ok(id)
 }
 fn retire_synthetic_release(running: &Release) -> anyhow::Result<()> {
     let (synthetic, _) = image_references(&"0".repeat(SHA256_HEX_DIGITS), uuid::Uuid::nil())?;
@@ -150,12 +172,12 @@ pub fn run(directory: &Path) -> anyhow::Result<()> {
     );
     installation.health()?;
     installation.verify_console_restart()?;
-    let sample = sample(&installation)?;
-    let recording = PathBuf::from("data/recordings").join(format!("{sample}.wav"));
-    let expected = bundle::digest(&directory.join(&recording))?;
     let relative = Path::new(".cache/deployment").join(uuid::Uuid::new_v4().to_string());
     let run = absolute(&relative)?;
     private_directory(&run)?;
+    let sample = sample(&installation, &run.join("sample"))?;
+    let recording = PathBuf::from("data/recordings").join(format!("{sample}.wav"));
+    let expected = bundle::digest(&directory.join(&recording))?;
     let restored = run.join("restored");
     let operation = (|| -> anyhow::Result<()> {
         replace(
