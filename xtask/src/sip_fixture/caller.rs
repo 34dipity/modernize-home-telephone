@@ -67,12 +67,19 @@ impl LabCall {
 
     pub fn scenario(&self, password: &str) -> String {
         let authenticated = format!("[authentication username=fxo password={password}]\n{OFFER}");
+        // SIPp takes the action after a timeout from the first message that it expects.
+        let patience = format!(
+            " timeout=\"{}\" ontimeout=\"abandon\"",
+            self.patience.as_millis()
+        );
         let progress = [100, 180]
-            .map(|status| format!("<recv response=\"{status}\" optional=\"true\"/>\n"))
+            .map(|status| format!("<recv response=\"{status}\" optional=\"true\"{patience}/>\n"))
             .concat();
         let refusals = REFUSALS
             .map(|status| {
-                format!("<recv response=\"{status}\" optional=\"true\" next=\"refused\"/>\n")
+                format!(
+                    "<recv response=\"{status}\" optional=\"true\" next=\"refused\"{patience}/>\n"
+                )
             })
             .concat();
         let steps = [
@@ -82,10 +89,7 @@ impl LabCall {
             self.request("INVITE", HOME, 2, "2", &authenticated),
             progress,
             refusals,
-            super::authentication::answer(&format!(
-                " timeout=\"{}\" ontimeout=\"abandon\"",
-                self.patience.as_millis()
-            )),
+            super::authentication::answer(&patience),
             self.request("ACK", PEER, 2, "2-answered", EMPTY),
             "<nop><action><exec rtp_stream=\"/artifacts/caller.ulaw,-1,0\"/></action></nop>\n"
                 .to_owned(),

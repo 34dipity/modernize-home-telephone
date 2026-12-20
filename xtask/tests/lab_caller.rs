@@ -69,7 +69,18 @@ fn an_answered_caller_plays_a_tone_and_hangs_up_after_the_talk() {
 #[test]
 fn a_caller_who_gives_up_cancels_the_ringing_invitation() {
     let scenario = call("0312345678").unwrap().scenario("line-password");
-    assert!(scenario.contains("<recv response=\"200\" timeout=\"2000\" ontimeout=\"abandon\">"));
+    let (_, waiting) = scenario.rsplit_once("[authentication ").unwrap();
+    let (waiting, _) = waiting.split_once("<label id=\"abandon\"/>").unwrap();
+    // SIPp takes the action after a timeout from the first message that it expects.
+    for response in waiting.split("<recv response=").skip(1) {
+        let (expected, _) = response.split_once(">").unwrap();
+        if !expected.starts_with("\"200\" next") {
+            assert!(
+                expected.contains(" timeout=\"2000\" ontimeout=\"abandon\""),
+                "{expected}"
+            );
+        }
+    }
     let (_, abandoned) = scenario.split_once("<label id=\"abandon\"/>").unwrap();
     let branch = |step: &str| {
         let (_, tail) = step.split_once(";branch=").unwrap();
@@ -92,7 +103,7 @@ fn a_caller_accepts_each_refusal_of_the_home() {
     for status in [403, 404, 480, 486, 487, 503, 603] {
         assert!(
             scenario.contains(&format!(
-                "<recv response=\"{status}\" optional=\"true\" next=\"refused\"/>"
+                "<recv response=\"{status}\" optional=\"true\" next=\"refused\" "
             )),
             "{status}"
         );
