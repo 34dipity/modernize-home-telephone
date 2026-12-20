@@ -560,7 +560,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 2.0.119",
+ "syn 3.0.9",
 ]
 
 [[package]]
@@ -2150,7 +2150,7 @@ dependencies = [
 [[package]]
 name = "rusterisk-api"
 version = "0.2.0"
-source = "git+https://github.com/P4suta/Rusterisk?rev=c40c72a5a0b56fd8f97f208240108d8168b0559e#c40c72a5a0b56fd8f97f208240108d8168b0559e"
+source = "git+https://github.com/P4suta/Rusterisk?rev=10900fb7320e43f48b58bcc122b20bf9c7408c21#10900fb7320e43f48b58bcc122b20bf9c7408c21"
 dependencies = [
  "schemars",
  "serde",
@@ -2160,7 +2160,7 @@ dependencies = [
 [[package]]
 name = "rusterisk-client"
 version = "0.2.0"
-source = "git+https://github.com/P4suta/Rusterisk?rev=c40c72a5a0b56fd8f97f208240108d8168b0559e#c40c72a5a0b56fd8f97f208240108d8168b0559e"
+source = "git+https://github.com/P4suta/Rusterisk?rev=10900fb7320e43f48b58bcc122b20bf9c7408c21#10900fb7320e43f48b58bcc122b20bf9c7408c21"
 dependencies = [
  "base64 0.23.1",
  "reqwest",
@@ -2175,7 +2175,7 @@ dependencies = [
 [[package]]
 name = "rusterisk-core"
 version = "0.2.0"
-source = "git+https://github.com/P4suta/Rusterisk?rev=c40c72a5a0b56fd8f97f208240108d8168b0559e#c40c72a5a0b56fd8f97f208240108d8168b0559e"
+source = "git+https://github.com/P4suta/Rusterisk?rev=10900fb7320e43f48b58bcc122b20bf9c7408c21#10900fb7320e43f48b58bcc122b20bf9c7408c21"
 
 [[package]]
 name = "rustix"
@@ -2716,7 +2716,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

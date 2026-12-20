@@ -668,20 +668,6 @@ previous_gap = "The migration recognized only the most recent generated SIP conf
 enforcement = "The test restores the published endpoint settings and compares the native credentials and the original file after migration."
 
 [[cases]]
-source = "deploy/rusterisk/browser_media_binding_test.rs"
-test = "browser_media_binding"
-invariant = "A browser on a separate host can exchange audio while signaling stays on loopback."
-previous_gap = "The gateway advertised its local network address while binding the media socket to loopback."
-enforcement = "The ARM64 gateway build tests the browser media address, the loopback fallback, and the ordinary SIP binding."
-
-[[cases]]
-source = "deploy/rusterisk/control_report_delivery_test.rs"
-test = "failed_control_delivery_preserves_rtp"
-invariant = "A failed control report does not end an active audio stream."
-previous_gap = "A test that stopped after one audio packet observed only the final control report."
-enforcement = "The ARM64 gateway test observes a failed periodic report, receives the next audio packet, and observes a failed goodbye report after shutdown."
-
-[[cases]]
 source = "xtask/tests/gateway_migration.rs"
 test = "customized_or_incomplete_configuration_keeps_the_previous_gateway_recoverable"
 invariant = "Migration preserves custom gateway settings and rejects an incomplete native configuration."
@@ -759,13 +745,6 @@ previous_gap = "Every fixture call ended after one second, so a call that the ga
 enforcement = "A call with every shipped setting lasts 35 seconds, and the observed connection must outlast the acknowledgment wait."
 
 [[cases]]
-source = "deploy/rusterisk/telephone_contact_replacement_test.rs"
-test = "authenticated_registration_replaces_only_previous_contacts"
-invariant = "An authenticated replacement can receive calls after the previous contact disconnects."
-previous_gap = "The gateway rejected a second browser contact until the first registration expired."
-enforcement = "Registrar tests cover contact replacement, refresh, capacity refusal, and another address, and the browser answers a call after the previous tab closes."
-
-[[cases]]
 source = "xtask/src/manager.rs"
 test = "gateway_fixture_starts_only_the_inspected_release_image"
 invariant = "Authentication observations come from the installed gateway image."
@@ -778,13 +757,6 @@ test = "fixture_cleanup_reports_removal_failure_and_confirms_success_once"
 invariant = "A successful authentication campaign has removed its temporary containers."
 previous_gap = "A destructor only logged removal failures, allowing the fixture to report success."
 enforcement = "Explicit cleanup propagates failures, and the cleanup test verifies failure propagation, retry, and idempotence."
-
-[[cases]]
-source = "deploy/rusterisk/recording_backlog_test.rs"
-test = "recording_finish_preserves_a_second_of_buffered_audio"
-invariant = "A recording retains every accepted audio frame through a short storage stall and finalization."
-previous_gap = "A three-frame queue lost voicemail recordings when the storage worker fell more than 60 milliseconds behind."
-enforcement = "A paused storage consumer accepts 50 distinct frames, resumes partial draining, and publishes every frame in order."
 
 [[cases]]
 source = "xtask/tests/package_contract.rs"

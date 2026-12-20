@@ -999,7 +999,7 @@ pub fn lab(directory: &Path) -> anyhow::Result<()> {
         "sources changed during lab image creation"
     );
     let candidate = Release {
-        schema: RUSTERISK_RELEASE_SCHEMA,
+        schema: CALL_RELEASE_SCHEMA,
         source,
         architecture: "arm64".into(),
         app: inspect_image(&app)?,

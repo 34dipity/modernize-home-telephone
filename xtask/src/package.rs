@@ -218,7 +218,7 @@ pub fn build(destination: &Path) -> anyhow::Result<()> {
             ensure!(status.success(), "image export failed");
         }
         let release = Release {
-            schema: manager::RUSTERISK_RELEASE_SCHEMA,
+            schema: manager::CALL_RELEASE_SCHEMA,
             source: source.clone(),
             architecture: "arm64".into(),
             app: manager::inspect_image(&app)?,

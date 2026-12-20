@@ -270,7 +270,7 @@ fn main() -> anyhow::Result<()> {
             &directory,
             &image,
             &name,
-            xtask::manager::RUSTERISK_RELEASE_SCHEMA,
+            xtask::manager::CALL_RELEASE_SCHEMA,
         ),
         Operation::Assets { output } => xtask::write_assets(&output),
         Operation::Corpus { output } => xtask::assurance::write_corpora(&output),
