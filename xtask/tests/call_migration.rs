@@ -44,16 +44,29 @@ fn an_edited_call_setting_survives_the_next_start() {
     installation(root.path());
     prepare_calls(root.path()).unwrap();
     let path = root.path().join(SETTINGS);
-    let edited = fs::read_to_string(&path).unwrap()
-        + "
-# edited
-";
+    let edited = fs::read_to_string(&path).unwrap() + "\n# edited\n";
     fs::write(&path, &edited).unwrap();
     prepare_calls(root.path()).unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), edited);
     fs::remove_file(&path).unwrap();
     let error = prepare_calls(root.path()).unwrap_err().to_string();
     assert!(error.contains(SETTINGS), "{error}");
+}
+
+#[test]
+fn the_listener_of_an_earlier_release_is_no_customization() {
+    for bind in ["0.0.0.0:5060", "192.0.2.10"] {
+        let root = tempfile::tempdir().unwrap();
+        installation(root.path());
+        let path = root.path().join("config/rusterisk/pjsip.conf");
+        let installed = fs::read_to_string(&path).unwrap();
+        let earlier = installed.replace("bind=192.0.2.10:5060", &format!("bind={bind}"));
+        assert_ne!(earlier, installed);
+        fs::write(&path, earlier).unwrap();
+        prepare_calls(root.path()).unwrap();
+        let settings = fs::read_to_string(root.path().join(SETTINGS)).unwrap();
+        assert_eq!(settings, call_settings(&configuration()).unwrap());
+    }
 }
 
 #[test]

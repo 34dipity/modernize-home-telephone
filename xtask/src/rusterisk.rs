@@ -219,9 +219,18 @@ pub fn prepare_calls(directory: &Path) -> anyhow::Result<()> {
     let sip = fs::read_to_string(directory.join("rusterisk/pjsip.conf"))?;
     let secrets = fs::read_to_string(directory.join("secrets.env"))?;
     let input = installed(&directory, &sip, &secrets)?;
+    // Every call setting names the listener by itself, and earlier releases wrote other listeners.
+    let comparable = |body: &str| {
+        let bind = |line: &&str| !line.starts_with("bind=");
+        body.lines()
+            .filter(bind)
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
     for (name, expected) in render(&input)? {
+        let installed = fs::read_to_string(directory.join("rusterisk").join(&name))?;
         ensure!(
-            fs::read_to_string(directory.join("rusterisk").join(&name))? == expected,
+            comparable(&installed) == comparable(&expected),
             "a custom config/rusterisk/{name} needs explicit settings in config/gateway/rusterisk.toml"
         );
     }
