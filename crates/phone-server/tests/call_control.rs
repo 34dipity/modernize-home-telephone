@@ -1122,6 +1122,20 @@ async fn nobody_starts_a_call_before_the_gateway_stops() {
 }
 
 #[tokio::test]
+async fn the_gateway_never_stops_while_the_server_misses_its_calls() {
+    let home = Home::start().await;
+    home.gateway.disconnect();
+    home.until("the server stays ready", |home| !home.control.ready())
+        .await;
+    home.gateway.update(home.offer(LINE, NUMBER), "connected");
+    let unknown = home.control.refuse_calls().await;
+    assert!(matches!(unknown, Err(Failure::Unavailable)), "{unknown:?}");
+    home.control.wait_ready().await.unwrap();
+    let busy = home.control.refuse_calls().await;
+    assert!(matches!(busy, Err(Failure::Busy)), "{busy:?}");
+}
+
+#[tokio::test]
 async fn the_gateway_never_stops_during_a_call_without_a_history() {
     let home = Home::start().await;
     home.control.maintenance(true).await.unwrap();

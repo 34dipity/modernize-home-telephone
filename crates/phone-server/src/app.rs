@@ -210,7 +210,7 @@ struct Maintenance {
 struct SnapshotResult {
     id: Uuid,
 }
-#[utoipa::path(post,path="/api/admin/maintenance",request_body=Maintenance,responses((status=204),(status=409,body=ErrorBody)))]
+#[utoipa::path(post,path="/api/admin/maintenance",request_body=Maintenance,responses((status=204),(status=409,body=ErrorBody),(status=503,body=ErrorBody)))]
 async fn maintenance(
     State(app): State<Arc<App>>,
     headers: HeaderMap,

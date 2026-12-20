@@ -134,7 +134,7 @@ impl Control {
                 sender: sender.clone(),
                 ready: readiness,
                 known: knowledge,
-                ended_streams,
+                ended_streams: ended_streams.clone(),
                 stop: stop.clone(),
                 stopped: stopped.clone(),
             }),
@@ -146,6 +146,7 @@ impl Control {
             store: control.store.clone(),
             ready,
             known,
+            ended_streams,
             stream: 0,
             service: if start.maintenance {
                 Service::Maintenance
@@ -179,10 +180,9 @@ impl Control {
     }
 
     /// Reports whether the server knows every call of the gateway.
-    /// The list of a stream that already ended proves nothing.
     pub fn initialized(&self) -> bool {
-        let current = *self.inner.ended_streams.borrow();
-        *self.inner.known.borrow() == Some(current) && !self.inner.sender.is_closed()
+        let known = *self.inner.known.borrow();
+        is_current(known, &self.inner.ended_streams) && !self.inner.sender.is_closed()
     }
 
     pub async fn maintenance(&self, enabled: bool) -> Result<(), Failure> {
@@ -195,6 +195,7 @@ impl Control {
     }
 
     /// Enters maintenance, and ends each new call until the maintenance ends.
+    /// Fails while the gateway can have a call that the server misses.
     pub async fn refuse_calls(&self) -> Result<(), Failure> {
         self.serve(Service::Closing).await
     }
@@ -282,6 +283,7 @@ struct Actor {
     store: Store,
     ready: watch::Sender<bool>,
     known: watch::Sender<Option<u64>>,
+    ended_streams: watch::Receiver<u64>,
     /// The event stream that the last event came from.
     stream: u64,
     service: Service,
@@ -340,9 +342,12 @@ impl Actor {
         if busy && service != Service::Open {
             return Err(Failure::Busy);
         }
+        let known = *self.known.borrow();
+        if service == Service::Closing && !is_current(known, &self.ended_streams) {
+            return Err(Failure::Unavailable);
+        }
         self.service = service;
-        let known = self.known.borrow().is_some();
-        self.open(known);
+        self.open(known.is_some());
         Ok(())
     }
 
@@ -756,6 +761,11 @@ impl Actor {
         tracing::info!(operation = "call_state", call_id = %call.id, phase = ?call.phase, event = kind, event_id = event.id);
         Ok(())
     }
+}
+
+/// The list of a stream that already ended proves nothing.
+fn is_current(known: Option<u64>, ended_streams: &watch::Receiver<u64>) -> bool {
+    known == Some(*ended_streams.borrow())
 }
 
 fn ended(call: &CallSnapshot) -> bool {
