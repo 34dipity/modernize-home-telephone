@@ -1,7 +1,6 @@
-use super::network::{self, ADAPTER, GATEWAY, HANDSET, PrivateNetwork};
+use super::network::{self, ADAPTER, Client, GATEWAY, HANDSET, PrivateNetwork};
 use anyhow::{Context, ensure};
 use std::{
-    collections::BTreeMap,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -12,8 +11,15 @@ const CALLER: &str = "0312345678";
 // The gateway ends an answered call when no ACK arrives within 64 times the first retransmission delay.
 const ACKNOWLEDGMENT_WAIT: Duration = Duration::from_secs(32);
 const TALK: Duration = Duration::from_secs(35);
-pub(super) const HANDSET_ANSWER: &str = r#"<?xml version="1.0"?><scenario name="Handset answer">
-<recv request="INVITE"/>
+/// The number that the handset dials on the telephone line.
+pub const OUTSIDE: &str = "0398765432";
+// A route of the installation names the calls from the telephone line.
+const HOME: &str = "home";
+const ANSWERING: &str = r#"<?xml version="1.0"?><scenario name="Answering phone">
+<recv request="INVITE"><action>
+<ereg regexp="EXPECTED" search_in="msg" check_it="true" assign_to="invitation"/>
+</action></recv>
+<Reference variables="invitation"/>
 <send><![CDATA[
 SIP/2.0 180 Ringing
 [last_Via:]
@@ -59,6 +65,12 @@ Content-Length: 0
 ]]></send>
 </scenario>
 "#;
+/// A phone that answers the invitation that its message has to match.
+pub fn answering(user: &str, expected: &str) -> String {
+    ANSWERING
+        .replace("EXPECTED", &expected.replace('<', "&lt;"))
+        .replace("<sip:handset@", &format!("<sip:{user}@"))
+}
 /// A handset that nobody answers, which stops ringing after the caller leaves.
 pub const HANDSET_RINGING: &str = r#"<?xml version="1.0"?><scenario name="Handset ringing">
 <recv request="INVITE"/>
@@ -109,54 +121,29 @@ pub(super) fn answer(attributes: &str) -> String {
     )
 }
 
-pub fn check_channel(
-    value: &serde_json::Value,
-    endpoint: &str,
-    context: &str,
-) -> anyhow::Result<()> {
-    let channels = value.as_array().context("missing ARI channel inventory")?;
-    ensure!(
-        channels.len() == 1,
-        "expected exactly one authenticated SIP channel"
-    );
-    ensure!(
-        admitted(&channels[0], endpoint, context),
-        "SIP authentication changed the endpoint, context, or caller number"
-    );
-    Ok(())
-}
-
-/// Accepts only a call from the telephone line that the handset answered.
-pub fn check_connected(value: &serde_json::Value) -> anyhow::Result<()> {
-    let channels = value.as_array().context("missing ARI channel inventory")?;
-    let count = |matches: &dyn Fn(&serde_json::Value) -> bool| {
+/// Accepts only two answered phones that hear each other.
+pub fn check_connected(value: &serde_json::Value, endpoints: [&str; 2]) -> anyhow::Result<()> {
+    let channels = value.as_array().context("missing channel inventory")?;
+    let connected = |endpoint: &str| {
         channels
             .iter()
-            .filter(|channel| channel["state"] == "Up" && matches(channel))
+            .filter(|channel| channel["endpoint"] == endpoint && channel["state"] == "Up")
             .count()
+            == 1
     };
     ensure!(
         channels.len() == 2
-            && count(&|channel| admitted(channel, "fxo", "home-carrier")) == 1
-            && count(&|channel| names(channel, "handset")) == 1,
-        "the telephone line and the handset are not connected"
+            && endpoints.into_iter().all(connected)
+            && channels[0]["bridge_id"].is_string()
+            && channels[0]["bridge_id"] == channels[1]["bridge_id"],
+        "the two phones are not connected"
     );
     Ok(())
 }
 
-fn names(channel: &serde_json::Value, endpoint: &str) -> bool {
-    channel["name"]
-        .as_str()
-        .and_then(|name| name.strip_prefix(&format!("PJSIP/{endpoint}-")))
-        .is_some_and(|suffix| {
-            suffix.len() == 8 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
-        })
-}
-
-fn admitted(channel: &serde_json::Value, endpoint: &str, context: &str) -> bool {
-    names(channel, endpoint)
-        && channel["dialplan"]["context"] == context
-        && channel["caller"]["number"] == CALLER
+/// The number that a route of the installation accepts from a phone.
+fn called(user: &str) -> &'static str {
+    if user == "handset" { OUTSIDE } else { HOME }
 }
 
 fn message(
@@ -169,13 +156,18 @@ fn message(
     body: bool,
 ) -> String {
     let from = if method == "REGISTER" { user } else { CALLER };
+    let dialed = format!("sip:{}@[remote_ip]:[remote_port]", called(user));
     let (uri, branch) = match (method, answered) {
         // An ACK for an answer starts its own transaction, and each later request goes to Contact.
         (_, true) => ("[$target]", format!("{sequence}-answered")),
         ("REGISTER", false) => ("sip:[remote_ip]:[remote_port]", sequence.to_string()),
-        (_, false) => ("sip:1@[remote_ip]:[remote_port]", sequence.to_string()),
+        (_, false) => (dialed.as_str(), sequence.to_string()),
     };
-    let to = if method == "REGISTER" { user } else { "1" };
+    let to = if method == "REGISTER" {
+        user
+    } else {
+        called(user)
+    };
     let tag = if matches!(method, "ACK" | "BYE") {
         "[peer_tag_param]"
     } else {
@@ -197,7 +189,7 @@ fn message(
         "Content-Length: 0\n\n"
     };
     format!(
-        "<send{retransmit}><![CDATA[\n{method} {uri} SIP/2.0\nVia: SIP/2.0/UDP [local_ip]:[local_port];branch=z9hG4bK-[call_number]-{branch}\nFrom: <sip:{from}@[remote_ip]>;tag=[call_number]\nTo: <sip:{to}@[remote_ip]>{tag}\nCall-ID: [call_id]\nCSeq: {sequence} {method}\nContact: <sip:{user}@[local_ip]:[local_port]>\nMax-Forwards: 70\nExpires: 60\n{auth}{content}]]></send>\n"
+        "<send{retransmit}><![CDATA[\n{method} {uri} SIP/2.0\nVia: SIP/2.0/UDP [local_ip]:[local_port];branch=z9hG4bK-[call_number]-{branch}\nFrom: <sip:{from}@[remote_ip]>;tag=[call_number]\nTo: <sip:{to}@[remote_ip]>{tag}\nCall-ID: [call_id]\nCSeq: {sequence} {method}\nContact: <sip:{user}@[local_ip]:[local_port]>\nMax-Forwards: 70\nExpires: 600\n{auth}{content}]]></send>\n"
     )
 }
 
@@ -241,29 +233,14 @@ pub fn scenario(
 }
 
 /// The settings of an installation, with credentials that only the fixture uses.
-pub fn shipped_settings() -> anyhow::Result<BTreeMap<String, String>> {
-    crate::rusterisk::render(&crate::rusterisk::Configuration {
+pub(super) fn shipped_settings() -> anyhow::Result<String> {
+    crate::rusterisk::call_settings(&crate::rusterisk::Configuration {
         address: GATEWAY.parse()?,
         ari_password: ARI_PASSWORD,
         browser_password: PASSWORD,
         gateway_password: PASSWORD,
         lab: false,
     })
-}
-
-/// Holds each call in the gateway, because the fixture runs without the telephone server.
-pub fn held_settings() -> anyhow::Result<BTreeMap<String, String>> {
-    let mut settings = shipped_settings()?;
-    let dialplan = settings
-        .get_mut("extensions.conf")
-        .context("missing dialplan")?;
-    *dialplan = dialplan
-        .replace("Stasis(homephone,inbound)", "Answer()\n same => n,Wait(10)")
-        .replace(
-            "Stasis(homephone,outbound,${EXTEN})",
-            "Answer()\n same => n,Wait(10)",
-        );
-    Ok(settings)
 }
 
 pub fn run(directory: &Path, gateway: &crate::manager::Image) -> anyhow::Result<Vec<PathBuf>> {
@@ -276,190 +253,166 @@ pub fn run(directory: &Path, gateway: &crate::manager::Image) -> anyhow::Result<
         true,
     )?;
     let network = PrivateNetwork::create(&directory)?;
-    let mut artifacts = authenticate(&network, &directory, &gateway_image)?;
+    let mut artifacts = authenticate(&network, &gateway_image)?;
     artifacts.extend(connect(&network, &directory, &gateway_image)?);
+    artifacts.extend(reconnect(&network, &gateway_image)?);
     network.remove()?;
     Ok(artifacts)
 }
 
-/// Calls the handset from the telephone line with every shipped setting, including the dialplan.
+/// Runs one telephone that calls or registers with the gateway.
+fn caller(
+    network: &PrivateNetwork,
+    name: &str,
+    user: &str,
+    scenario: &str,
+    limit: Duration,
+) -> anyhow::Result<Client> {
+    let target = format!("{GATEWAY}:5060");
+    let requested = if scenario.contains("REGISTER") {
+        target.clone()
+    } else {
+        format!("{}@{target}", called(user))
+    };
+    let address = if user == "handset" { HANDSET } else { ADAPTER };
+    let role = [target.as_str(), "-auth_uri", &requested];
+    network.client(name, address, &role, scenario, limit)
+}
+
+/// Registers the telephone line and the handset, which then leave the network.
+fn register(network: &PrivateNetwork, purpose: &str) -> anyhow::Result<Vec<PathBuf>> {
+    let mut artifacts = vec![];
+    for user in ["fxo", "handset"] {
+        let name = format!("{purpose}-{user}-ready");
+        let scenario = scenario(user, true, true, true, PASSWORD, Duration::ZERO);
+        let registered =
+            caller(network, &name, user, &scenario, Duration::from_secs(8))?.finish(|| Ok(()))?;
+        super::check_client_report(&network::counters(&registered)?)?;
+        artifacts.extend(registered);
+    }
+    Ok(artifacts)
+}
+
+/// Connects two phones, and calls `observe` until both leave the call.
+fn converse(
+    network: &PrivateNetwork,
+    purpose: &str,
+    user: &str,
+    talk: Duration,
+    observe: impl FnMut() -> anyhow::Result<()>,
+) -> anyhow::Result<Vec<PathBuf>> {
+    let (answerer, address, expected) = if user == "handset" {
+        ("fxo", ADAPTER, format!("INVITE sip:{OUTSIDE}@"))
+    } else {
+        ("handset", HANDSET, format!("From: <sip:{CALLER}@"))
+    };
+    let limit = talk + Duration::from_secs(10);
+    let answering = answering(answerer, &expected);
+    let answerer = network.client(
+        &format!("{purpose}-answer"),
+        address,
+        &[],
+        &answering,
+        limit,
+    )?;
+    answerer.await_listening()?;
+    let scenario = scenario(user, false, true, true, PASSWORD, talk);
+    let caller = caller(network, &format!("{purpose}-call"), user, &scenario, limit)?;
+    let caller = caller.finish(observe)?;
+    let answerer = answerer.finish(|| Ok(()))?;
+    super::check_client_report(&network::counters(&caller)?)?;
+    super::check_report(&network::counters(&answerer)?)?;
+    Ok([caller, answerer].concat())
+}
+
+/// Connects the phones in both directions with every shipped setting.
 fn connect(
     network: &PrivateNetwork,
     directory: &Path,
     image: &str,
 ) -> anyhow::Result<Vec<PathBuf>> {
-    let target = format!("{GATEWAY}:5060");
     let gateway = network.gateway(image, &shipped_settings()?)?;
-    let mut artifacts = vec![];
-    for (name, user, address) in [
-        ("line-ready", "fxo", ADAPTER),
-        ("handset-ready", "handset", HANDSET),
-    ] {
-        let registered = network
-            .client(
-                name,
-                address,
-                &[&target, "-auth_uri", &target],
-                &scenario(user, true, true, true, PASSWORD, Duration::ZERO),
-                Duration::from_secs(8),
-            )?
-            .finish(|| Ok(()))?;
-        super::check_client_report(&network::counters(&registered)?)?;
-        artifacts.extend(registered);
-    }
-    let limit = TALK + Duration::from_secs(10);
-    let handset = network.client("connected-handset", HANDSET, &[], HANDSET_ANSWER, limit)?;
-    handset.await_listening()?;
-    let line = network.client(
-        "connected-line",
-        ADAPTER,
-        &[&target, "-auth_uri", &format!("1@{target}")],
-        &scenario("fxo", false, true, true, PASSWORD, TALK),
-        limit,
-    )?;
+    let mut artifacts = register(network, "connected")?;
+    artifacts.extend(converse(
+        network,
+        "dialed",
+        "handset",
+        Duration::from_secs(1),
+        || Ok(()),
+    )?);
+    gateway.await_empty()?;
+    let snapshot = directory.join("connected-channels.txt");
     let mut connected: Option<(Instant, Instant)> = None;
-    let line = line.finish(|| {
+    artifacts.extend(converse(network, "connected", "fxo", TALK, || {
         if let Ok(value) = gateway.channels()
-            && check_connected(&value).is_ok()
+            && check_connected(&value, ["fxo", phone_core::home::HANDSET]).is_ok()
         {
             let now = Instant::now();
             if let Some((_, last)) = &mut connected {
                 *last = now;
             } else {
-                let snapshot = directory.join("connected-channels.txt");
                 crate::operations::private_file(
                     &snapshot,
                     serde_json::to_string(&value)?.as_bytes(),
                 )?;
-                artifacts.push(snapshot);
                 connected = Some((now, now));
             }
         }
         Ok(())
-    })?;
-    let handset = handset.finish(|| Ok(()))?;
-    super::check_client_report(&network::counters(&line)?)?;
-    super::check_report(&network::counters(&handset)?)?;
+    })?);
     ensure!(
         connected.is_some_and(|(first, last)| last - first > ACKNOWLEDGMENT_WAIT),
         "the call ended while the gateway could still wait for an acknowledgment"
     );
+    artifacts.push(snapshot);
     gateway.await_empty()?;
-    artifacts.extend(line);
-    artifacts.extend(handset);
     gateway.remove()?;
     Ok(artifacts)
 }
 
-fn authenticate(
-    network: &PrivateNetwork,
-    directory: &Path,
-    image: &str,
-) -> anyhow::Result<Vec<PathBuf>> {
-    let gateway = network.gateway(image, &held_settings()?)?;
-    let mut artifacts = vec![];
-    for (name, user, register, allowed, authenticate, password, context) in [
-        (
-            "fxo-register",
-            "fxo",
-            true,
-            true,
-            true,
-            PASSWORD,
-            "home-carrier",
-        ),
-        (
-            "handset-register",
-            "handset",
-            true,
-            true,
-            true,
-            PASSWORD,
-            "home-outbound",
-        ),
-        (
-            "fxo-caller",
-            "fxo",
-            false,
-            true,
-            true,
-            PASSWORD,
-            "home-carrier",
-        ),
-        (
-            "handset-caller",
-            "handset",
-            false,
-            true,
-            true,
-            PASSWORD,
-            "home-outbound",
-        ),
-        (
-            "wrong-password",
-            "fxo",
-            false,
-            false,
-            true,
-            "wrongFixtureCredential",
-            "",
-        ),
-        (
-            "unknown-caller",
-            "unknown",
-            false,
-            false,
-            true,
-            PASSWORD,
-            "",
-        ),
-        ("unauthenticated", "fxo", false, false, false, PASSWORD, ""),
+/// Cuts the gateway off while it rings a handset without power, and expects the next call to work.
+fn reconnect(network: &PrivateNetwork, image: &str) -> anyhow::Result<Vec<PathBuf>> {
+    let gateway = network.gateway(image, &shipped_settings()?)?;
+    let mut artifacts = register(network, "cut")?;
+    let scenario = scenario("fxo", false, true, true, PASSWORD, Duration::ZERO);
+    let waiting = caller(
+        network,
+        "cut-call",
+        "fxo",
+        &scenario,
+        Duration::from_secs(30),
+    )?;
+    gateway.await_call()?;
+    gateway.interrupt(network)?;
+    waiting.abandon()?;
+    let talk = Duration::from_secs(1);
+    artifacts.extend(converse(network, "served", "fxo", talk, || Ok(()))?);
+    gateway.remove()?;
+    Ok(artifacts)
+}
+
+/// Registers both phones, and refuses each caller without the right credentials.
+fn authenticate(network: &PrivateNetwork, image: &str) -> anyhow::Result<Vec<PathBuf>> {
+    let gateway = network.gateway(image, &shipped_settings()?)?;
+    let mut artifacts = register(network, "authenticated")?;
+    for (name, user, authenticate, password) in [
+        ("wrong-password", "fxo", true, "wrongFixtureCredential"),
+        ("unknown-caller", "unknown", true, PASSWORD),
+        ("unauthenticated", "fxo", false, PASSWORD),
     ] {
-        let target = format!("{GATEWAY}:5060");
-        let requested = if register {
-            target.clone()
-        } else {
-            format!("1@{target}")
-        };
-        let client = network.client(
-            name,
-            if user == "handset" { HANDSET } else { ADAPTER },
-            &[&target, "-auth_uri", &requested],
-            &scenario(
-                user,
-                register,
-                allowed,
-                authenticate,
-                password,
-                Duration::from_secs(1),
-            ),
-            Duration::from_secs(8),
-        )?;
-        let mut observed = register || !allowed;
-        let finished = client
+        let scenario = scenario(user, false, false, authenticate, password, Duration::ZERO);
+        let refused = caller(network, name, user, &scenario, Duration::from_secs(8))?
             .finish(|| {
-                if !observed
-                    && let Ok(value) = gateway.channels()
-                    && check_channel(&value, user, context).is_ok()
-                {
-                    let snapshot = directory.join(format!("{name}-channel.txt"));
-                    crate::operations::private_file(
-                        &snapshot,
-                        serde_json::to_string(&value)?.as_bytes(),
-                    )?;
-                    artifacts.push(snapshot);
-                    observed = true;
-                }
+                let channels = gateway.channels()?;
+                ensure!(
+                    channels.as_array().is_some_and(Vec::is_empty),
+                    "the gateway admitted a caller without valid credentials"
+                );
                 Ok(())
             })
             .with_context(|| format!("SIP authentication case {name}"))?;
-        ensure!(
-            observed,
-            "SIP authentication case {name} has no matching ARI observation"
-        );
-        super::check_client_report(&network::counters(&finished)?)?;
-        gateway.await_empty()?;
-        artifacts.extend(finished);
+        super::check_client_report(&network::counters(&refused)?)?;
+        artifacts.extend(refused);
     }
     gateway.remove()?;
     Ok(artifacts)

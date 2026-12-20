@@ -1,6 +1,5 @@
 use anyhow::{Context as _, ensure};
 use std::{
-    collections::BTreeMap,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
@@ -31,6 +30,9 @@ const SANDBOX: &[&str] = &[
     "--pids-limit",
     "64",
 ];
+
+// Rusterisk reports this warning and keeps its other calls.
+const UNDELIVERED: &str = "signaling datagram not sent";
 
 /// A container or network that the fixture created and has to remove.
 struct Owned {
@@ -110,21 +112,18 @@ impl PrivateNetwork {
         })
     }
 
-    pub(super) fn gateway(
-        &self,
-        image: &str,
-        settings: &BTreeMap<String, String>,
-    ) -> anyhow::Result<Gateway> {
-        for (name, body) in settings {
-            std::fs::write(self.directory.join("config/rusterisk").join(name), body)?;
-        }
+    pub(super) fn gateway(&self, image: &str, settings: &str) -> anyhow::Result<Gateway> {
+        std::fs::write(
+            self.directory.join("config/gateway/rusterisk.toml"),
+            settings,
+        )?;
         let container = Owned::container("gateway");
         crate::operations::start_gateway_on(
             &["--network", &self.network.name, "--ip", GATEWAY],
             &self.directory,
             image,
             &container.name,
-            crate::manager::RUSTERISK_RELEASE_SCHEMA,
+            crate::manager::CALL_RELEASE_SCHEMA,
         )?;
         let observer = Owned::container("observer");
         crate::operations::run(
@@ -222,14 +221,64 @@ impl Gateway {
             .args(["exec", &self.observer.name, "curl"])
             .args(["--silent", "--show-error", "--fail", "--max-time", "1"])
             .arg("--user")
-            .arg(format!("homephone:{}", super::authentication::ARI_PASSWORD))
-            .arg("http://127.0.0.1:8088/ari/channels")
+            .arg(format!(
+                "{}:{}",
+                phone_core::home::RECORDINGS_ACCOUNT,
+                super::authentication::ARI_PASSWORD
+            ))
+            .arg("http://127.0.0.1:8088/rusterisk/diagnostics/channels")
             .output()?;
-        ensure!(
-            result.status.success(),
-            "isolated ARI fixture is unavailable"
-        );
+        ensure!(result.status.success(), "the gateway lists no channels");
         Ok(serde_json::from_slice(&result.stdout)?)
+    }
+
+    pub(super) fn await_call(&self) -> anyhow::Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.channels()?.as_array().is_none_or(Vec::is_empty) {
+            ensure!(Instant::now() < deadline, "the gateway admitted no call");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        Ok(())
+    }
+
+    /// Removes the gateway from its network until it failed to send a message.
+    pub(super) fn interrupt(&self, network: &PrivateNetwork) -> anyhow::Result<()> {
+        let [network, gateway] = [&network.network.name, &self.container.name];
+        crate::operations::run("docker", &["network", "disconnect", network, gateway])?;
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !self.log()?.contains(UNDELIVERED) {
+            let state = self.inspect()?;
+            ensure!(
+                state["RestartCount"] == 0 && state["State"]["Running"] == true,
+                "the gateway ended after a message that it could not send"
+            );
+            ensure!(
+                Instant::now() < deadline,
+                "the gateway sent every message without a network"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        crate::operations::run(
+            "docker",
+            &["network", "connect", "--ip", GATEWAY, network, gateway],
+        )
+    }
+
+    fn inspect(&self) -> anyhow::Result<serde_json::Value> {
+        let output = Command::new("docker")
+            .args(["container", "inspect", "--format", "{{json .}}"])
+            .arg(&self.container.name)
+            .output()?;
+        ensure!(output.status.success(), "gateway inspection failed");
+        Ok(serde_json::from_slice(&output.stdout)?)
+    }
+
+    fn log(&self) -> anyhow::Result<String> {
+        let output = Command::new("docker")
+            .args(["logs", &self.container.name])
+            .output()?;
+        ensure!(output.status.success(), "the gateway log is unavailable");
+        Ok(String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned())
     }
 
     pub(super) fn await_empty(&self) -> anyhow::Result<()> {
@@ -258,6 +307,13 @@ pub(super) struct Client {
 }
 
 impl Client {
+    /// Takes the telephone off the network during its call.
+    pub(super) fn abandon(mut self) -> anyhow::Result<()> {
+        self.container.remove()?;
+        self.child.wait()?;
+        Ok(())
+    }
+
     /// Waits for the first counters, which SIPp writes after it binds its address.
     pub(super) fn await_listening(&self) -> anyhow::Result<()> {
         let [_, log, report] = &self.artifacts;

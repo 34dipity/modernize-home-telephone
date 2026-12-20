@@ -721,14 +721,14 @@ source = "xtask/tests/asterisk.rs"
 test = "rendered_gateway_has_authenticated_ports_and_native_fallback"
 invariant = "Registered endpoints retain digest-based identification when caller identity differs from the endpoint name."
 previous_gap = "Global identifier ordering did not opt endpoints into auth_username, and a broad lab IP match could hide the missing endpoint configuration."
-enforcement = "Native rendering checks require digest and AOR identification without production IP matching, and seven isolated SIP dialogs verify registration, caller identity, and authentication refusal."
+enforcement = "Native rendering checks require digest and AOR identification without production IP matching, and isolated SIP dialogs verify registration, caller identity, and authentication refusal."
 
 [[cases]]
 source = "xtask/tests/sip_authentication.rs"
-test = "gateway_observations_require_the_authenticated_endpoint_context_and_original_number"
-invariant = "SIP acceptance observations identify exactly one intended endpoint, context, and unchanged telephone number."
-previous_gap = "A prefix-only channel check accepted a different endpoint whose name began with the expected endpoint name."
-enforcement = "Independent native counterexamples change each channel property and reject empty, malformed, and duplicated ARI channel inventories."
+test = "an_answering_phone_checks_the_invitation_that_it_receives"
+invariant = "A phone receives the unchanged telephone number of the caller, or the dialed number on the telephone line."
+previous_gap = "Only the gateway reported the caller, so an invitation that lost the number on its way to the phone passed."
+enforcement = "The answering phone matches the received invitation, and SIPp fails its call without a match."
 
 [[cases]]
 source = "xtask/tests/sip_authentication.rs"
@@ -746,14 +746,14 @@ enforcement = "The scenario sends ACK and BYE to the received Contact, and a see
 
 [[cases]]
 source = "xtask/tests/sip_authentication.rs"
-test = "the_call_fixture_changes_only_the_lines_that_need_the_telephone_server"
+test = "each_phone_dials_the_number_that_its_route_expects"
 invariant = "The call fixture exercises the listener, ports, and endpoints of a real installation."
 previous_gap = "The fixture rewrote the listener to a loopback address before each campaign and hid the shipped wildcard listener."
-enforcement = "The fixture's settings equal the rendered settings except for two dialplan lines, and a private network supplies the addresses."
+enforcement = "The fixture starts the gateway with the rendered settings, the phones dial the shipped routes, and a private network supplies the addresses."
 
 [[cases]]
 source = "xtask/tests/sip_authentication.rs"
-test = "a_connected_call_needs_both_answered_phones_and_the_original_number"
+test = "a_connected_call_needs_both_answered_phones_in_one_conversation"
 invariant = "An answered call stays connected after the gateway's acknowledgment wait ends."
 previous_gap = "Every fixture call ended after one second, so a call that the gateway dropped after 32 seconds passed."
 enforcement = "A call with every shipped setting lasts 35 seconds, and the observed connection must outlast the acknowledgment wait."
