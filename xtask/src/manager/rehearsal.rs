@@ -106,7 +106,7 @@ fn sample(installation: &Installation, directory: &Path) -> anyhow::Result<uuid:
         .filter_map(|call| call["id"].as_str().map(str::to_owned))
         .collect();
     let password = crate::sip_fixture::gateway_password(&installation.directory)?;
-    let handset = crate::sip_fixture::Handset::register(directory, &password)?;
+    let handset = crate::sip_fixture::Handset::answering(directory, &password)?;
     ensure!(
         installation.client.request(Operation::LabIncoming)?.status == HTTP_ACCEPTED,
         "lab carrier refused the sample call"

@@ -2,8 +2,8 @@ mod authentication;
 mod caller;
 mod network;
 pub use authentication::{
-    check_channel, check_connected, held_settings, run as authenticate_gateway, scenario,
-    shipped_settings,
+    HANDSET_RINGING, check_channel, check_connected, held_settings, run as authenticate_gateway,
+    scenario, shipped_settings,
 };
 pub use caller::LabCall;
 
@@ -283,17 +283,25 @@ impl Carrier {
     }
 }
 
-/// The lab handset, which answers one call and waits for the gateway to end it.
+/// The lab handset, which receives one call and waits for the gateway to end it.
 pub struct Handset(Telephone);
 impl Handset {
-    pub fn register(directory: &Path, password: &str) -> anyhow::Result<Self> {
+    /// Registers a handset that answers its call.
+    pub fn answering(directory: &Path, password: &str) -> anyhow::Result<Self> {
+        Self::register(directory, password, authentication::HANDSET_ANSWER)
+    }
+    /// Registers a handset that rings until the caller leaves.
+    pub fn ringing(directory: &Path, password: &str) -> anyhow::Result<Self> {
+        Self::register(directory, password, HANDSET_RINGING)
+    }
+    fn register(directory: &Path, password: &str, behavior: &str) -> anyhow::Result<Self> {
         crate::operations::private_directory(directory)?;
         for (line, scenario) in [
             (
                 &HANDSET_REGISTRATION,
                 scenario("handset", true, true, true, password, Duration::ZERO),
             ),
-            (&HANDSET_LINE, authentication::HANDSET_ANSWER.to_owned()),
+            (&HANDSET_LINE, behavior.to_owned()),
         ] {
             crate::operations::private_file(
                 &directory.join(format!("{}.xml", line.report)),

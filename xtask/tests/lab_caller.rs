@@ -1,5 +1,5 @@
 use std::time::Duration;
-use xtask::sip_fixture::LabCall;
+use xtask::sip_fixture::{HANDSET_RINGING, LabCall};
 
 fn call(number: &str) -> anyhow::Result<LabCall> {
     LabCall::new(number, Duration::from_secs(2), Duration::from_secs(5))
@@ -99,4 +99,24 @@ fn a_caller_accepts_each_refusal_of_the_home() {
     }
     let (_, refused) = scenario.split_once("<label id=\"refused\"/>").unwrap();
     assert!(refused.contains("\nACK sip:home@"));
+}
+
+#[test]
+fn a_ringing_handset_expects_the_cancellation_of_the_caller() {
+    let order = [
+        "<recv request=\"INVITE\"/>",
+        "SIP/2.0 180 Ringing",
+        "<recv request=\"CANCEL\" timeout=\"20000\"/>",
+        "SIP/2.0 200 OK",
+        "SIP/2.0 487 Request Terminated",
+        "CSeq: [last_cseq_number] INVITE",
+        "<recv request=\"ACK\"/>",
+    ]
+    .map(|step| {
+        HANDSET_RINGING
+            .find(step)
+            .unwrap_or_else(|| panic!("{step}"))
+    });
+    assert!(order.is_sorted(), "{order:?}");
+    assert!(!HANDSET_RINGING.contains("m=audio"));
 }
