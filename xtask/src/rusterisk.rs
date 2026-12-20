@@ -218,7 +218,14 @@ pub fn prepare_calls(directory: &Path) -> anyhow::Result<()> {
     }
     let sip = fs::read_to_string(directory.join("rusterisk/pjsip.conf"))?;
     let secrets = fs::read_to_string(directory.join("secrets.env"))?;
-    let settings = call_settings(&installed(&directory, &sip, &secrets)?)?;
+    let input = installed(&directory, &sip, &secrets)?;
+    for (name, expected) in render(&input)? {
+        ensure!(
+            fs::read_to_string(directory.join("rusterisk").join(&name))? == expected,
+            "a custom config/rusterisk/{name} needs explicit settings in config/gateway/rusterisk.toml"
+        );
+    }
+    let settings = call_settings(&input)?;
     write_as(
         &directory,
         "gateway",

@@ -55,3 +55,26 @@ fn an_edited_call_setting_survives_the_next_start() {
     let error = prepare_calls(root.path()).unwrap_err().to_string();
     assert!(error.contains(SETTINGS), "{error}");
 }
+
+#[test]
+fn a_customized_previous_gateway_needs_explicit_call_settings() {
+    for (name, kept, changed) in [
+        ("pjsip.conf", "max_contacts=1", "max_contacts=2"),
+        (
+            "extensions.conf",
+            "Dial(PJSIP/handset,30)",
+            "Dial(PJSIP/office,30)",
+        ),
+        ("rtp.conf", "rtpend=10099", "rtpend=10199"),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        installation(root.path());
+        let path = root.path().join("config/rusterisk").join(name);
+        let custom = fs::read_to_string(&path).unwrap().replace(kept, changed);
+        fs::write(&path, &custom).unwrap();
+        let error = prepare_calls(root.path()).unwrap_err().to_string();
+        assert!(error.contains(name) && error.contains(SETTINGS), "{error}");
+        assert!(!root.path().join("config/gateway").exists());
+        assert_eq!(fs::read_to_string(&path).unwrap(), custom);
+    }
+}
