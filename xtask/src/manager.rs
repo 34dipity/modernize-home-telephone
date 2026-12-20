@@ -596,6 +596,7 @@ impl Installation {
             copy_tree(&self.directory.join("config"), &staging.join("config"))?;
             copy_tree(&snapshot, &staging.join("data"))?;
             copy_tree(&self.directory.join("spool"), &staging.join("spool"))?;
+            crate::gateway_data::back_up(&self.directory, self.release.schema, &staging)?;
             bundle::seal(&staging, Kind::Backup)?;
             bundle::verify(&staging, Kind::Backup)?;
             std::fs::rename(&staging, destination)?;

@@ -30,6 +30,76 @@ fn restore_relocates_the_recording_spool_and_preserves_the_nas_identity() {
     );
 }
 
+/// An installation whose server answers each request with the same response.
+fn served(directory: &std::path::Path, schema: u32, response: &'static str) {
+    use std::io::Write;
+    for child in ["config", "run", "spool"] {
+        std::fs::create_dir_all(directory.join(child)).unwrap();
+    }
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for socket in listener.incoming() {
+            let mut socket = socket.unwrap();
+            support::read_request(&mut socket);
+            socket.write_all(response.as_bytes()).unwrap();
+        }
+    });
+    let config = format!(
+        "instance_id = '{}'\nlisten = '{address}'\ndata_dir = '{}'\n",
+        uuid::Uuid::new_v4(),
+        directory.join("data").display()
+    );
+    std::fs::write(directory.join("config/homephone.toml"), config).unwrap();
+    let token = format!("HOMEPHONE_API_TOKEN={}\n", "a".repeat(32));
+    std::fs::write(directory.join("config/secrets.env"), token).unwrap();
+    let image = |name: &str| Image {
+        reference: format!("{name}:pinned"),
+        fingerprint: "b".repeat(64),
+    };
+    let release = Release {
+        schema,
+        source: "a".repeat(64),
+        architecture: "arm64".into(),
+        app: image("app"),
+        gateway: image("gateway"),
+    };
+    let release = serde_json::to_vec(&release).unwrap();
+    std::fs::write(directory.join("config/images.json"), release).unwrap();
+}
+
+#[test]
+fn a_restored_backup_returns_the_data_of_the_gateway() {
+    const SNAPSHOT: &str = "HTTP/1.1 201 Created\r\nContent-Length: 45\r\nConnection: close\r\n\r\n{\"id\":\"00000000-0000-4000-8000-000000000001\"}";
+    for (schema, data) in [(2, "cache"), (3, "gateway")] {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let directory = root.join("installation");
+        served(&directory, schema, SNAPSHOT);
+        let snapshot = directory.join("data/.snapshots/00000000-0000-4000-8000-000000000001");
+        std::fs::create_dir_all(&snapshot).unwrap();
+        std::fs::write(snapshot.join("phone.sqlite"), "history").unwrap();
+        std::fs::create_dir_all(directory.join(data).join("recordings")).unwrap();
+        for (name, state) in [
+            ("calls.sqlite3", "calls"),
+            ("calls.sqlite3-wal", "newer calls"),
+        ] {
+            std::fs::write(directory.join(data).join(name), state).unwrap();
+        }
+        let installation = xtask::manager::Installation::open(&directory).unwrap();
+        installation.backup(&root.join("backup")).unwrap();
+        std::fs::write(directory.join(data).join("calls.sqlite3"), "migrated").unwrap();
+        xtask::manager::restore_backup(&root.join("backup"), &directory).unwrap();
+        let read = |name: &str| std::fs::read_to_string(directory.join(data).join(name));
+        assert_eq!(
+            read("calls.sqlite3").ok().as_deref(),
+            Some("calls"),
+            "{data}"
+        );
+        assert_eq!(read("calls.sqlite3-wal").unwrap(), "newer calls", "{data}");
+    }
+}
+
 #[test]
 fn a_pending_recovery_journal_refuses_backup_before_reading_installation_configuration() {
     let root = tempfile::tempdir().unwrap();
