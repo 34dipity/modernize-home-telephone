@@ -60,6 +60,8 @@ The HT813 needs local network access to port 5060 for SIP over UDP and the RTP r
 The gateway listens for the HT813 on the same address, so set the HT813 SIP server to that address.
 Rusterisk serves its [call API](https://github.com/P4suta/Rusterisk/blob/main/docs/call-api.md) on loopback port 8088.
 The gateway reads `config/gateway/rusterisk.toml`, keeps its call history under `gateway`, and stores recorded wave files under `spool/recording`.
+The gateway answers an outside call only for the number `home`, which the generated HT813 settings name as the user of `Unconditional Call Forward to VoIP`.
+Earlier releases accepted every number, so check the HT813 before an update.
 Use the administration executable from the candidate package when upgrading an earlier installation.
 The first start writes `config/gateway/rusterisk.toml` from the managed credentials and the advertised address.
 If you changed `config/rusterisk` or the Asterisk files, the update stops and asks for a matching `config/gateway/rusterisk.toml`.
