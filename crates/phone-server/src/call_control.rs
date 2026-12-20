@@ -155,6 +155,7 @@ impl Control {
             },
             transcripts: start.transcripts,
             active: None,
+            line: None,
             live: HashSet::new(),
             reconnect: reconnect.clone(),
         };
@@ -289,6 +290,8 @@ struct Actor {
     service: Service,
     transcripts: bool,
     active: Option<Active>,
+    /// The call that holds the line, with or without a history.
+    line: Option<Uuid>,
     /// Every call of the gateway, with or without a history.
     live: HashSet<Uuid>,
     /// Requests a new list of the calls.
@@ -515,9 +518,13 @@ impl Actor {
                 None => self.end("gateway_disconnected").await.map(drop)?,
             }
         }
+        if self.holds_line().is_none() {
+            let mut held = calls.iter().filter(|call| !ended(call) && !waits(call));
+            self.line = held.find_map(|call| parse(call.id.as_str()).ok());
+        }
         self.open(true);
         for call in calls {
-            if call.state == CallState::AwaitingDestination {
+            if waits(&call) {
                 self.offer(call).await?;
             }
         }
@@ -550,6 +557,10 @@ impl Actor {
         Ok(())
     }
 
+    fn holds_line(&self) -> Option<Uuid> {
+        self.line.filter(|line| self.live.contains(line))
+    }
+
     async fn offer(&mut self, offered: CallSnapshot) -> Result<(), Failure> {
         let id = parse(offered.id.as_str())?;
         if self.service == Service::Closing {
@@ -557,9 +568,11 @@ impl Actor {
         }
         let active = self.active.as_ref().map(|active| &active.call);
         let known = active.is_some_and(|call| call.id == id && call.phase != Phase::Ended);
-        if !known && active.is_some_and(|call| self.live.contains(&call.id)) {
+        let finished = active.is_some_and(|call| call.id == id) && !known;
+        if finished || self.holds_line().is_some_and(|line| line != id) {
             return self.hang_up(id).await;
         }
+        self.line = Some(id);
         let dialed = [HANDSET, BROWSER].contains(&offered.from.as_str());
         let (number, direction) = if dialed {
             (offered.number, "outbound")
@@ -751,8 +764,9 @@ impl Actor {
 
     /// Keeps the recording jobs away from the call on the line.
     fn occupy(&mut self, active: Option<Active>) {
-        self.store
-            .own_line(active.as_ref().map(|active| active.call.id));
+        let owner = active.as_ref().map(|active| active.call.id);
+        self.store.own_line(owner);
+        self.line = owner.or(self.line);
         self.active = active;
     }
 
@@ -770,6 +784,11 @@ fn is_current(known: Option<u64>, ended_streams: &watch::Receiver<u64>) -> bool 
 
 fn ended(call: &CallSnapshot) -> bool {
     matches!(call.state, CallState::Ended | CallState::Interrupted)
+}
+
+/// The gateway still waits for the destination of the call.
+fn waits(call: &CallSnapshot) -> bool {
+    call.state == CallState::AwaitingDestination
 }
 
 fn listed(calls: &[CallSnapshot], id: Uuid) -> Option<&CallSnapshot> {

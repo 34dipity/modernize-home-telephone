@@ -1039,10 +1039,10 @@ async fn maintenance_lets_the_phones_ring_and_dial_without_a_history() {
     let incoming = home.offer(LINE, NUMBER);
     home.gateway.wait_choice(incoming).await;
     assert_eq!(home.gateway.choices(incoming), [HANDSET]);
+    home.gateway.update(incoming, "ended");
     let outgoing = home.offer(HANDSET, NUMBER);
     home.gateway.wait_choice(outgoing).await;
     assert_eq!(home.gateway.choices(outgoing), [NUMBER]);
-    home.gateway.update(incoming, "ended");
     home.gateway.update(outgoing, "ended");
     home.control.maintenance(false).await.unwrap();
     assert!(home.control.store.calls().await.unwrap().is_empty());
@@ -1143,6 +1143,7 @@ async fn the_gateway_never_stops_during_a_call_without_a_history() {
     home.gateway.wait_choice(id).await;
     let busy = home.control.refuse_calls().await;
     assert!(matches!(busy, Err(Failure::Busy)), "{busy:?}");
+    home.gateway.update(id, "ended");
     let outgoing = home.offer(HANDSET, NUMBER);
     home.gateway.wait_choice(outgoing).await;
     assert_eq!(home.gateway.choices(outgoing), [NUMBER]);
@@ -1245,9 +1246,47 @@ async fn a_call_that_the_history_refuses_waits_for_the_fallback_of_the_gateway()
     );
     other.execute_batch(&refuse).unwrap();
     home.gateway.offer(refused, LINE, NUMBER, "home");
-    let next = home.offer(LINE, NUMBER);
-    assert_eq!(home.next("ringing").await.id, next);
+    let second = home.offer(HANDSET, NUMBER);
+    home.until("the second call stays", |home| !home.gateway.live(second))
+        .await;
+    assert!(home.gateway.choices(second).is_empty());
     assert!(home.gateway.live(refused), "the caller lost the connection");
     assert!(home.gateway.choices(refused).is_empty());
     assert!(home.stored(refused).await.is_none());
+    home.gateway.update(refused, "ended");
+    let next = home.offer(LINE, NUMBER);
+    assert_eq!(home.next("ringing").await.id, next);
+}
+
+#[tokio::test]
+async fn a_second_call_ends_during_maintenance_as_well() {
+    let home = Home::start().await;
+    home.control.maintenance(true).await.unwrap();
+    let first = home.offer(LINE, NUMBER);
+    let second = home.offer(HANDSET, NUMBER);
+    home.until("the second call stays", |home| !home.gateway.live(second))
+        .await;
+    assert!(home.gateway.choices(second).is_empty());
+    assert_eq!(home.gateway.choices(first), [HANDSET]);
+    assert!(home.gateway.live(first));
+}
+
+#[tokio::test]
+async fn a_restarted_server_leaves_the_line_to_an_unknown_conversation() {
+    let gateway = Gateway::start().await;
+    let directory = tempfile::tempdir().unwrap();
+    let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
+    gateway.offer(first, LINE, NUMBER, "home");
+    gateway.update(first, "connected");
+    gateway.offer(second, HANDSET, "handset", NUMBER);
+    let control = connect(&gateway, directory.path(), |_| {}).await;
+    control.wait_ready().await.unwrap();
+    let ended = async {
+        while gateway.live(second) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(PATIENCE, ended).await.unwrap();
+    assert!(gateway.choices(second).is_empty());
+    assert!(gateway.live(first));
 }
