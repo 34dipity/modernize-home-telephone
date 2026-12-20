@@ -11,12 +11,17 @@ const IMAGE_ID_LENGTH: usize = 71;
 const IMAGE_ID_PREFIX_LENGTH: usize = 7;
 const READINESS_ATTEMPTS: usize = 50;
 const POLL_INTERVAL_MS: u64 = 100;
-const COMPLETION_ATTEMPTS: usize = 60;
+const COMPLETION: Duration = Duration::from_secs(6);
 const CONTAINER_WORK_DIRECTORY: &str = "/tmp";
 const LOOPBACK_ADDRESS: &str = "127.0.0.1";
 
 use anyhow::{Context, ensure};
-use std::{collections::BTreeSet, path::Path, process::Command};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+    process::Command,
+    time::{Duration, Instant},
+};
 
 pub fn check_report(report: &str) -> anyhow::Result<()> {
     check_counters(report, false)
@@ -212,7 +217,7 @@ impl Telephone {
             {
                 return Ok(fixture);
             }
-            std::thread::sleep(std::time::Duration::from_millis(POLL_INTERVAL_MS));
+            std::thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
         }
         anyhow::bail!("SIPp did not publish its initial counters")
     }
@@ -223,15 +228,16 @@ impl Telephone {
         ensure!(output.status.success(), "SIPp container inspection failed");
         Ok(serde_json::from_slice(&output.stdout)?)
     }
-    fn finish(&self, directory: &Path) -> anyhow::Result<()> {
+    fn finish(&self, directory: &Path, limit: Duration) -> anyhow::Result<()> {
+        let deadline = Instant::now() + limit;
         let mut completed = None;
-        for _ in 0..COMPLETION_ATTEMPTS {
+        while completed.is_none() && Instant::now() < deadline {
             let state = self.state()?;
             if state["Running"] == false {
                 completed = Some(state);
-                break;
+            } else {
+                std::thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
             }
-            std::thread::sleep(std::time::Duration::from_millis(POLL_INTERVAL_MS));
         }
         let output = Command::new("docker").args(["logs", &self.name]).output()?;
         let mut bytes = output.stdout;
@@ -273,7 +279,7 @@ impl Carrier {
         Telephone::answer(directory, &CARRIER_LINE, &["-sn", "uas"], "120s").map(Self)
     }
     pub fn finish(&self, directory: &Path) -> anyhow::Result<()> {
-        self.0.finish(directory)
+        self.0.finish(directory, COMPLETION)
     }
 }
 
@@ -285,14 +291,7 @@ impl Handset {
         for (line, scenario) in [
             (
                 &HANDSET_REGISTRATION,
-                scenario(
-                    "handset",
-                    true,
-                    true,
-                    true,
-                    password,
-                    std::time::Duration::ZERO,
-                ),
+                scenario("handset", true, true, true, password, Duration::ZERO),
             ),
             (&HANDSET_LINE, authentication::HANDSET_ANSWER.to_owned()),
         ] {
@@ -325,7 +324,7 @@ impl Handset {
         .map(Self)
     }
     pub fn finish(&self, directory: &Path) -> anyhow::Result<()> {
-        self.0.finish(directory)
+        self.0.finish(directory, COMPLETION)
     }
 }
 
@@ -381,4 +380,80 @@ fn image() -> anyhow::Result<String> {
         "SIPp requires an immutable image identity"
     );
     Ok(identity)
+}
+
+const CALLER_LINE: Line = Line {
+    report: "caller",
+    signaling: "5090",
+    control: "5092",
+    media: "6020",
+};
+// The media port echoes audio, and the caller plays its tone from the next ports.
+const CALLER_TONE_PORTS: [&str; 4] = ["-min_rtp_port", "6030", "-max_rtp_port", "6039"];
+pub const CALLER_SETUP: Duration = Duration::from_secs(15);
+
+/// The telephone line of the lab, which carries one call at a time.
+pub struct CallerLine {
+    directory: PathBuf,
+    password: String,
+    calls: usize,
+    current: Option<(Telephone, PathBuf)>,
+}
+impl CallerLine {
+    pub fn new(directory: &Path, password: String) -> Self {
+        Self {
+            directory: directory.to_owned(),
+            password,
+            calls: 0,
+            current: None,
+        }
+    }
+    /// Starts a call after the previous caller left the line.
+    pub fn dial(&mut self, call: &LabCall) -> anyhow::Result<()> {
+        self.finish()?;
+        self.calls += 1;
+        let directory = self.directory.join(format!("call-{}", self.calls));
+        crate::operations::private_directory(&directory)?;
+        crate::operations::private_file(
+            &directory.join("caller.xml"),
+            call.scenario(&self.password).as_bytes(),
+        )?;
+        crate::operations::private_file(
+            &directory.join("caller.ulaw"),
+            &crate::caller_tone().collect::<Vec<_>>(),
+        )?;
+        let identity = format!("{}-%u@%s", uuid::Uuid::new_v4());
+        let role = [
+            GATEWAY_ADDRESS,
+            "-s",
+            "home",
+            "-auth_uri",
+            GATEWAY_ADDRESS,
+            "-cid_str",
+            &identity,
+            "-sf",
+            "/artifacts/caller.xml",
+        ];
+        let limit = format!("{}s", (call.longest() + CALLER_SETUP).as_secs());
+        let telephone = Telephone::start(
+            &directory,
+            &CALLER_LINE,
+            &[&role[..], &CALLER_TONE_PORTS].concat(),
+            &limit,
+            check_client_report,
+        )?;
+        self.current = Some((telephone, directory));
+        Ok(())
+    }
+    /// Waits for the current caller to leave the line and checks the completed dialog.
+    pub fn finish(&mut self) -> anyhow::Result<()> {
+        self.finish_within(COMPLETION)
+    }
+    /// Waits for a caller who can still talk for the given time.
+    pub fn finish_within(&mut self, limit: Duration) -> anyhow::Result<()> {
+        match self.current.take() {
+            Some((telephone, directory)) => telephone.finish(&directory, limit),
+            None => Ok(()),
+        }
+    }
 }

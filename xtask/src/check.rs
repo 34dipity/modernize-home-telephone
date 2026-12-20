@@ -7,6 +7,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     process::Command,
+    time::Duration,
 };
 
 #[derive(Serialize, Deserialize)]
@@ -374,6 +375,21 @@ pub fn browser(directory: &Path) -> anyhow::Result<()> {
     )?;
     trace.files.push(report);
     trace.finish("browser")
+}
+pub fn lab_call(directory: &Path, number: &str, patience: u64, talk: u64) -> anyhow::Result<()> {
+    crate::manager::require_lab(directory)?;
+    let call = crate::sip_fixture::LabCall::new(
+        number,
+        Duration::from_secs(patience),
+        Duration::from_secs(talk),
+    )?;
+    let artifacts = Path::new(".cache/lab-calls").join(uuid::Uuid::new_v4().to_string());
+    let mut line = crate::sip_fixture::CallerLine::new(
+        &artifacts,
+        crate::sip_fixture::gateway_password(directory)?,
+    );
+    line.dial(&call)?;
+    line.finish_within(call.longest() + crate::sip_fixture::CALLER_SETUP)
 }
 pub fn gateway_authentication(directory: &Path) -> anyhow::Result<()> {
     crate::manager::require_lab(directory)?;

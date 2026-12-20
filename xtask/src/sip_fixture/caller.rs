@@ -60,6 +60,11 @@ impl LabCall {
         )
     }
 
+    /// The longest time that the call can last.
+    pub fn longest(&self) -> Duration {
+        self.patience + self.talk
+    }
+
     pub fn scenario(&self, password: &str) -> String {
         let authenticated = format!("[authentication username=fxo password={password}]\n{OFFER}");
         let progress = [100, 180]

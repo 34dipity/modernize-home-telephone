@@ -43,6 +43,19 @@ enum Operation {
         #[arg(long)]
         nas_only: bool,
     },
+    /// Calls the running lab from its simulated telephone line.
+    LabCall {
+        #[arg(long, default_value = ".local/telephone")]
+        directory: PathBuf,
+        #[arg(long, default_value = "0312345678")]
+        number: String,
+        /// The seconds that the caller waits for an answer.
+        #[arg(long, default_value_t = 30)]
+        patience: u64,
+        /// The seconds that the caller talks after an answer.
+        #[arg(long, default_value_t = 30)]
+        talk: u64,
+    },
     Rehearse {
         #[arg(long, default_value = ".local/telephone")]
         directory: PathBuf,
@@ -184,6 +197,12 @@ fn main() -> anyhow::Result<()> {
                 xtask::manager::lab(&directory)
             }
         }
+        Operation::LabCall {
+            directory,
+            number,
+            patience,
+            talk,
+        } => xtask::check::lab_call(&directory, &number, patience, talk),
         Operation::Rehearse { directory } => xtask::manager::rehearse(&directory),
         Operation::Boot { directory } => xtask::manager::boot(&directory),
         Operation::Stop { directory } => xtask::manager::stop(&directory),
