@@ -21,7 +21,6 @@ Project code uses the root dual license.
 Rusterisk, Debian components, and bundled sound recordings keep their respective upstream terms.
 Manufacturer originals remain outside the package.
 The [third-party notices](../THIRD_PARTY_NOTICES.md) describe the source boundary.
-The gateway image retains the Japanese sound license and credits under `/usr/share/licenses/asterisk-ja`.
 
 Copy the package to the Pi and run the following commands from a directory owned by the service user.
 Replace the documentation address and origin with the Pi's observed local network address and private HTTPS origin.
@@ -59,15 +58,14 @@ The gateway binds browser media to the address supplied to `init --address`, whi
 The path must reach the Pi's Real-time Transport Protocol (RTP) range, 10000 through 10099, over the User Datagram Protocol (UDP).
 The HT813 needs local network access to port 5060 for SIP over UDP and the RTP range.
 The gateway listens for the HT813 on the same address, so set the HT813 SIP server to that address.
-Earlier releases wrote `bind=0.0.0.0:5060` to `config/rusterisk/pjsip.conf`, and the gateway ended each answered call after 32 seconds.
-An update keeps that file, so write the complete setting with your address, such as `bind=192.0.2.10:5060` for IPv4 or `bind=[2001:db8::10]:5060` for IPv6.
-Restart the service while the line is idle.
-The `doctor` command fails until the installed setting names an address that phones can use.
-Rusterisk serves the Asterisk REST Interface (ARI) on loopback port 8088.
-The gateway reads `config/rusterisk` and stores recorded wave files under `spool/recording`.
-Use the administration executable from the candidate package when upgrading an Asterisk installation.
-The first Rusterisk startup derives its configuration from the managed credentials and advertised address and preserves the existing dialplan.
-If you changed gateway settings outside the dialplan, supply matching Rusterisk settings in `config/rusterisk` before updating.
+Rusterisk serves its [call API](https://github.com/P4suta/Rusterisk/blob/main/docs/call-api.md) on loopback port 8088.
+The gateway reads `config/gateway/rusterisk.toml`, keeps its call history under `gateway`, and stores recorded wave files under `spool/recording`.
+Use the administration executable from the candidate package when upgrading an earlier installation.
+The first start writes `config/gateway/rusterisk.toml` from the managed credentials and the advertised address.
+If you changed `config/rusterisk` or the Asterisk files, the update stops and asks for a matching `config/gateway/rusterisk.toml`.
+Earlier releases could listen on every address, which ended each answered call after 32 seconds.
+The written settings name the advertised address, and the `doctor` command fails for an address that phones can't use.
+Remove a customized `sip.carrier_endpoint`, `sip.browser_endpoint`, `sip.handset_endpoint`, or `[ari]` setting from `homephone.toml`, because the gateway settings replace them.
 The original configuration and recorded wave files remain available to the previous release during rollback.
 Tailnet audio reachability and the local network firewall belong to installation acceptance.
 
