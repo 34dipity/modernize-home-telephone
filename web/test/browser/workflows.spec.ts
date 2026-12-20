@@ -12,6 +12,7 @@ import {
 } from "./support";
 
 const FOREIGN_ORIGIN = "https://foreign.invalid";
+const CALLER_LEAVES_MS = 10000;
 
 test.beforeEach(async ({ request }): Promise<void> => {
 	for (const call of await calls(request))
@@ -148,6 +149,59 @@ test("a block rule rejects a caller without recording and an earlier screen rule
 	} finally {
 		await saveSettings(request, original);
 	}
+});
+
+test("a caller who gives up stops the ringing and leaves a call without a recording", async ({
+	page,
+	request,
+}): Promise<void> => {
+	await page.goto("/");
+	await page
+		.getByRole("button", { name: "ブラウザー通話を有効にする", exact: true })
+		.click();
+	await expect(
+		page.getByText("ブラウザーで応答できます。", { exact: true }),
+	).toBeVisible();
+	const id = await incoming(request, { patienceMs: 4000 });
+	await expect(page.locator(".active-call")).toContainText("呼び出し中");
+	await expect(
+		page.getByRole("button", { name: "応答する", exact: true }),
+	).toBeVisible();
+	await expect(page.locator(".active-call")).toHaveCount(0, {
+		timeout: CALLER_LEAVES_MS,
+	});
+	await expect(
+		page.getByRole("button", { name: "応答する", exact: true }),
+	).toHaveCount(0);
+	const ended = (await calls(request)).find((call) => call.id === id);
+	expect(ended?.phase).toBe("ended");
+	expect(ended?.recording.status).toBe("none");
+	await page
+		.getByRole("button", { name: "ブラウザー通話を無効にする", exact: true })
+		.click();
+});
+
+test("a caller who leaves an answered call ends it and completes the recording", async ({
+	page,
+	request,
+}): Promise<void> => {
+	await page.goto("/");
+	await page
+		.getByRole("button", { name: "ブラウザー通話を有効にする", exact: true })
+		.click();
+	await expect(
+		page.getByText("ブラウザーで応答できます。", { exact: true }),
+	).toBeVisible();
+	const id = await incoming(request, { talkMs: 4000 });
+	await page.getByRole("button", { name: "応答する", exact: true }).click();
+	await expect(page.locator(".active-call")).toContainText("通話中");
+	await expect(page.locator(".active-call")).toHaveCount(0, {
+		timeout: CALLER_LEAVES_MS,
+	});
+	await completed(request, id);
+	await page
+		.getByRole("button", { name: "ブラウザー通話を無効にする", exact: true })
+		.click();
 });
 
 test("recordings play and seek, transcript failures retry, and confirmed deletion persists", async ({
