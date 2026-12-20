@@ -177,8 +177,12 @@ pub fn check_phone_listener(sip: &str, lab: bool) -> anyhow::Result<()> {
 }
 
 pub fn write(directory: &Path, files: &BTreeMap<String, String>) -> anyhow::Result<()> {
-    let target = directory.join("rusterisk");
-    let staging = directory.join(format!(".rusterisk-{}.partial", uuid::Uuid::new_v4()));
+    write_as(directory, "rusterisk", files)
+}
+
+fn write_as(directory: &Path, name: &str, files: &BTreeMap<String, String>) -> anyhow::Result<()> {
+    let target = directory.join(name);
+    let staging = directory.join(format!(".{name}-{}.partial", uuid::Uuid::new_v4()));
     private_directory(&staging)?;
     let result = (|| {
         for (name, body) in files {
@@ -199,6 +203,48 @@ pub fn is_lab(installation: &toml::Value) -> anyhow::Result<bool> {
         Some("production") => Ok(false),
         _ => anyhow::bail!("unknown telephone installation mode"),
     }
+}
+
+/// Writes the settings of the call API once, from the previous settings of an installation.
+pub fn prepare_calls(directory: &Path) -> anyhow::Result<()> {
+    let directory = directory.join("config");
+    let sip = fs::read_to_string(directory.join("rusterisk/pjsip.conf"))?;
+    let secrets = fs::read_to_string(directory.join("secrets.env"))?;
+    let settings = call_settings(&installed(&directory, &sip, &secrets)?)?;
+    write_as(
+        &directory,
+        "gateway",
+        &BTreeMap::from([("rusterisk.toml".into(), settings)]),
+    )
+}
+
+/// Reads the address, the credentials, and the mode that an installation keeps across gateways.
+fn installed<'a>(
+    directory: &Path,
+    sip: &str,
+    secrets: &'a str,
+) -> anyhow::Result<Configuration<'a>> {
+    let boot: toml::Value = toml::from_str(&fs::read_to_string(directory.join("homephone.toml"))?)?;
+    let credential = |key: &str| -> anyhow::Result<&'a str> {
+        let mut values = secrets
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .filter_map(|(name, value)| (name == key).then_some(value));
+        let value = values.next().context("missing telephone credential")?;
+        ensure!(values.next().is_none(), "duplicate telephone credential");
+        Ok(value)
+    };
+    Ok(Configuration {
+        address: sip
+            .lines()
+            .find_map(|line| line.strip_prefix("external_media_address="))
+            .context("missing advertised gateway address")?
+            .parse()?,
+        lab: is_lab(&boot)?,
+        ari_password: credential("HOMEPHONE_ARI_PASSWORD")?,
+        browser_password: credential("HOMEPHONE_SIP_PASSWORD")?,
+        gateway_password: credential("HOMEPHONE_GATEWAY_PASSWORD")?,
+    })
 }
 
 pub fn prepare_existing(directory: &Path) -> anyhow::Result<()> {
@@ -227,31 +273,9 @@ pub fn prepare_existing(directory: &Path) -> anyhow::Result<()> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
     }
-    let boot: toml::Value = toml::from_str(&fs::read_to_string(directory.join("homephone.toml"))?)?;
-    let lab = is_lab(&boot)?;
     let secrets = fs::read_to_string(directory.join("secrets.env"))?;
-    let credential = |key: &str| -> anyhow::Result<&str> {
-        let mut values = secrets
-            .lines()
-            .filter_map(|line| line.split_once('='))
-            .filter_map(|(name, value)| (name == key).then_some(value));
-        let value = values.next().context("missing telephone credential")?;
-        ensure!(values.next().is_none(), "duplicate telephone credential");
-        Ok(value)
-    };
     let sip = fs::read_to_string(directory.join("pjsip.conf"))?;
-    let address: IpAddr = sip
-        .lines()
-        .find_map(|line| line.strip_prefix("external_media_address="))
-        .context("missing advertised gateway address")?
-        .parse()?;
-    let input = Configuration {
-        address,
-        lab,
-        ari_password: credential("HOMEPHONE_ARI_PASSWORD")?,
-        browser_password: credential("HOMEPHONE_SIP_PASSWORD")?,
-        gateway_password: credential("HOMEPHONE_GATEWAY_PASSWORD")?,
-    };
+    let input = installed(&directory, &sip, &secrets)?;
     let mut files = render(&input)?;
     let previous = crate::asterisk::render(&input)?;
     for (name, expected) in previous {
