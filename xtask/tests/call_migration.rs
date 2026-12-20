@@ -37,3 +37,21 @@ fn an_update_derives_the_call_settings_from_the_previous_installation() {
     assert_eq!(settings, call_settings(&configuration()).unwrap());
     assert_eq!(fs::read(previous).unwrap(), sip);
 }
+
+#[test]
+fn an_edited_call_setting_survives_the_next_start() {
+    let root = tempfile::tempdir().unwrap();
+    installation(root.path());
+    prepare_calls(root.path()).unwrap();
+    let path = root.path().join(SETTINGS);
+    let edited = fs::read_to_string(&path).unwrap()
+        + "
+# edited
+";
+    fs::write(&path, &edited).unwrap();
+    prepare_calls(root.path()).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), edited);
+    fs::remove_file(&path).unwrap();
+    let error = prepare_calls(root.path()).unwrap_err().to_string();
+    assert!(error.contains(SETTINGS), "{error}");
+}

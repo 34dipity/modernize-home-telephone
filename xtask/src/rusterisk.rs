@@ -208,6 +208,14 @@ pub fn is_lab(installation: &toml::Value) -> anyhow::Result<bool> {
 /// Writes the settings of the call API once, from the previous settings of an installation.
 pub fn prepare_calls(directory: &Path) -> anyhow::Result<()> {
     let directory = directory.join("config");
+    if directory.join("gateway").try_exists()? {
+        let settings = fs::symlink_metadata(directory.join("gateway/rusterisk.toml"));
+        ensure!(
+            settings.is_ok_and(|settings| settings.is_file()),
+            "config/gateway/rusterisk.toml must be a regular file"
+        );
+        return Ok(());
+    }
     let sip = fs::read_to_string(directory.join("rusterisk/pjsip.conf"))?;
     let secrets = fs::read_to_string(directory.join("secrets.env"))?;
     let settings = call_settings(&installed(&directory, &sip, &secrets)?)?;
