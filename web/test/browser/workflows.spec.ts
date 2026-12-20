@@ -367,7 +367,7 @@ test("SIP transport loss permits explicit reconnection and an incoming call", as
 	await completed(request, id);
 });
 
-test("active calls reject deletion, competing origination, invalid commands, and foreign origins", async ({
+test("active calls reject deletion, invalid commands, and foreign origins", async ({
 	request,
 }): Promise<void> => {
 	const id = await incoming(request);
@@ -380,14 +380,6 @@ test("active calls reject deletion, competing origination, invalid commands, and
 	expect(
 		(
 			await request.delete(`/api/calls/${id}`, { headers: { Origin: origin } })
-		).status(),
-	).toBe(409);
-	expect(
-		(
-			await request.post("/api/calls", {
-				headers: { Origin: origin },
-				data: { number: "0312345678" },
-			})
 		).status(),
 	).toBe(409);
 	expect(

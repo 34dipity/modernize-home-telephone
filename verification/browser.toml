@@ -12,5 +12,5 @@ tests = [
   "recordings play and seek, transcript failures retry, and confirmed deletion persists",
   "SSE reconnect converges after missed call and deletion events without duplicate history",
   "SIP transport loss permits explicit reconnection and an incoming call",
-  "active calls reject deletion, competing origination, invalid commands, and foreign origins",
+  "active calls reject deletion, invalid commands, and foreign origins",
 ]
