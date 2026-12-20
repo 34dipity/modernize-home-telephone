@@ -88,3 +88,22 @@ fn an_incoming_call_rings_the_handset_without_the_telephone_server() {
         BTreeSet::from(["201", "202"])
     );
 }
+
+#[test]
+fn both_phones_can_dial_every_outside_number() {
+    let settings = settings("192.0.2.10", false);
+    let mut prefixes = BTreeSet::new();
+    for route in settings["routes"].as_array().unwrap() {
+        if route.get("prefix").is_none() {
+            continue;
+        }
+        assert_eq!(strings(&route["from"]), BTreeSet::from(["201", "202"]));
+        assert_eq!(route["trunk"].as_str(), Some("fxo"));
+        assert_eq!(route["application"].as_str(), Some("homephone"));
+        assert!(prefixes.insert(route["prefix"].as_str().unwrap()));
+    }
+    assert_eq!(
+        prefixes,
+        BTreeSet::from(["+", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"])
+    );
+}

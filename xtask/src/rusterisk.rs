@@ -31,6 +31,13 @@ pub fn call_settings(config: &Configuration<'_>) -> anyhow::Result<String> {
         phones_reach(config.address, config.lab),
         "the gateway needs an address that phones can reach"
     );
+    let outside = ["+", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+        .map(|prefix| {
+            format!(
+                "\n[[routes]]\nfrom = [\"{HANDSET}\", \"{BROWSER}\"]\nprefix = \"{prefix}\"\ntrunk = \"fxo\"\napplication = \"homephone\"\n"
+            )
+        })
+        .concat();
     Ok(format!(
         r#"sip = "{listener}"
 http = "127.0.0.1:8088"
@@ -60,7 +67,7 @@ from = ["fxo"]
 number = "{INCOMING}"
 application = "homephone"
 destination = "{HANDSET}"
-"#,
+{outside}"#,
         listener = SocketAddr::new(config.address, SIP_PORT),
         server = config.ari_password,
         browser = config.browser_password,
