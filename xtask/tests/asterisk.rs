@@ -129,7 +129,9 @@ fn rendered_gateway_has_authenticated_ports_and_native_fallback() {
     assert!(lab["pjsip.conf"].contains("external_media_address=192.0.2.10"));
     assert!(lab["http.conf"].contains("bindaddr=127.0.0.1"));
     assert!(lab["extensions.conf"].contains("Dial(PJSIP/handset,30)"));
-    assert!(lab["extensions.conf"].contains("[home-lab]"));
+    assert!(lab["pjsip.conf"].contains("[lab-carrier]"));
+    assert!(!lab["pjsip.conf"].contains("[lab-caller]"));
+    assert!(!lab["extensions.conf"].contains("[home-lab]"));
     assert!(!lab["pjsip.conf"].lines().any(|line| line == "allow=all"));
     config.lab = false;
     let production = render(&config).unwrap();

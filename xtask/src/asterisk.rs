@@ -71,14 +71,10 @@ pub fn render(config: &Configuration<'_>) -> anyhow::Result<BTreeMap<String, Str
         pjsip.push_str(LAB_CARRIER_CONFIGURATION);
     }
     files.insert("pjsip.conf".into(), pjsip);
-    files.insert("extensions.conf".into(), dialplan(config.lab));
+    files.insert("extensions.conf".into(), dialplan());
     Ok(files)
 }
 
-pub(super) fn dialplan(lab: bool) -> String {
-    let mut dialplan = "[general]\nstatic=yes\nwriteprotect=yes\n[home-carrier]\nexten => _.,1,NoOp(Incoming home call)\n same => n,Stasis(homephone,inbound)\n same => n,Dial(PJSIP/handset,30)\n same => n,Hangup()\n[home-outbound]\nexten => _[+0-9].,1,Stasis(homephone,outbound,${EXTEN})\n same => n,Hangup()\nexten => _[0-9],1,Stasis(homephone,outbound,${EXTEN})\n same => n,Hangup()\n[home-endpoint]\nexten => browser,1,Dial(PJSIP/browser,30)\n same => n,Hangup()\n".to_owned();
-    if lab {
-        dialplan.push_str("[home-lab]\nexten => _.,1,Answer()\n same => n,Wait(1)\n same => n,Playback(homephone/caller)\n same => n,Goto(2)\n");
-    }
-    dialplan
+pub(super) fn dialplan() -> String {
+    "[general]\nstatic=yes\nwriteprotect=yes\n[home-carrier]\nexten => _.,1,NoOp(Incoming home call)\n same => n,Stasis(homephone,inbound)\n same => n,Dial(PJSIP/handset,30)\n same => n,Hangup()\n[home-outbound]\nexten => _[+0-9].,1,Stasis(homephone,outbound,${EXTEN})\n same => n,Hangup()\nexten => _[0-9],1,Stasis(homephone,outbound,${EXTEN})\n same => n,Hangup()\n[home-endpoint]\nexten => browser,1,Dial(PJSIP/browser,30)\n same => n,Hangup()\n".to_owned()
 }
