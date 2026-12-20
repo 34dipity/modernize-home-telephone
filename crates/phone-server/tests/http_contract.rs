@@ -95,6 +95,24 @@ async fn lab_serves_calls_and_health_without_cloud_credentials() {
 }
 
 #[tokio::test]
+async fn the_interface_names_the_refused_deletion_without_a_gateway() {
+    let (app, _dir) = app(false).await;
+    let call = format!("/api/calls/{}", uuid::Uuid::nil());
+    let mut deletion = request(&call, None, "127.0.0.1:1234");
+    *deletion.method_mut() = axum::http::Method::DELETE;
+    let origin = Config::default().public_origin.parse().unwrap();
+    deletion.headers_mut().insert("origin", origin);
+    let refused = app.clone().oneshot(deletion).await.unwrap().status();
+    let document = request("/api/openapi.json", None, "127.0.0.1:1234");
+    let document = app.oneshot(document).await.unwrap().into_body();
+    let document = axum::body::to_bytes(document, 1 << 20).await.unwrap();
+    let document: serde_json::Value = serde_json::from_slice(&document).unwrap();
+    let named = &document["paths"]["/api/calls/{id}"]["delete"]["responses"];
+    let named = named.get(refused.as_str()).is_some();
+    assert_eq!((refused, named), (StatusCode::SERVICE_UNAVAILABLE, true));
+}
+
+#[tokio::test]
 async fn identity_headers_require_loopback_and_delegate_user_authorization_to_the_tailnet() {
     let (app, _dir) = app(true).await;
     for (user, peer, expected) in [

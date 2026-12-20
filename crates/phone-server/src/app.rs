@@ -387,7 +387,7 @@ async fn call(State(app): State<Arc<App>>, Path(id): Path<Uuid>) -> Result<Json<
         .map(Json)
         .ok_or_else(ApiError::missing)
 }
-#[utoipa::path(delete, path="/api/calls/{id}", params(("id"=Uuid, Path)), responses((status=204), (status=409, body=ErrorBody)))]
+#[utoipa::path(delete, path="/api/calls/{id}", params(("id"=Uuid, Path)), responses((status=204), (status=409, body=ErrorBody), (status=503, body=ErrorBody)))]
 async fn delete_call(
     State(app): State<Arc<App>>,
     Path(id): Path<Uuid>,
