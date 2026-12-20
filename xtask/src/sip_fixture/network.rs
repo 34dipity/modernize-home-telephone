@@ -31,6 +31,8 @@ const SANDBOX: &[&str] = &[
     "64",
 ];
 
+const DOCKER_HANGS: Duration = Duration::from_secs(30);
+
 // Rusterisk reports this warning and keeps its other calls.
 const UNDELIVERED: &str = "signaling datagram not sent";
 
@@ -192,8 +194,7 @@ impl PrivateNetwork {
         Ok(Client {
             container,
             child,
-            // Docker needs a moment around the time that SIPp limits itself.
-            deadline: Instant::now() + limit + Duration::from_secs(4),
+            deadline: Instant::now() + limit + DOCKER_HANGS,
             artifacts: [scenario_file, log, report],
         })
     }
@@ -312,10 +313,9 @@ impl Client {
     /// Waits for the first counters, which SIPp writes after it binds its address.
     pub(super) fn await_listening(&self) -> anyhow::Result<()> {
         let [_, log, report] = &self.artifacts;
-        let deadline = Instant::now() + Duration::from_secs(5);
         while !report.metadata().is_ok_and(|metadata| metadata.len() > 0) {
             ensure!(
-                Instant::now() < deadline,
+                Instant::now() < self.deadline,
                 "SIPp did not start; inspect {}",
                 log.display()
             );
@@ -356,6 +356,29 @@ impl Client {
 pub(super) fn counters(artifacts: &[PathBuf; 3]) -> anyhow::Result<String> {
     let [_, _, report] = artifacts;
     std::fs::read_to_string(report).with_context(|| format!("read {}", report.display()))
+}
+
+#[cfg(test)]
+fn telephone(directory: &Path, script: &str) -> Client {
+    let mut container = Owned::container("client");
+    container.removed = true;
+    let mut shell = Command::new("sh");
+    shell.args(["-c", script]).current_dir(directory);
+    Client {
+        container,
+        child: shell.spawn().unwrap(),
+        deadline: Instant::now() + Duration::from_secs(30),
+        artifacts: ["xml", "log", "csv"].map(|kind| directory.join(kind)),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_telephone_that_starts_late_still_listens() {
+    let directory = tempfile::tempdir().unwrap();
+    let telephone = telephone(directory.path(), "sleep 6; echo counters > csv");
+    assert!(telephone.await_listening().is_ok());
+    telephone.finish(|| Ok(())).unwrap();
 }
 
 #[cfg(test)]
