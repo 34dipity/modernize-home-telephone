@@ -4,7 +4,7 @@ const RECONNECT_AFTER: Duration = Duration::from_secs(2);
 
 use crate::{
     call_gateway::CallGateway,
-    config::Config,
+    config::{Config, valid_number},
     controller::{Failure, now},
     model::{Call, Event},
     store::Store,
@@ -123,9 +123,14 @@ impl Actor {
 
     async fn offer(&mut self, offered: CallSnapshot) -> Result<(), Failure> {
         let id = identity(&offered)?;
+        let caller = if valid_number(&offered.caller) {
+            offered.caller
+        } else {
+            "anonymous".into()
+        };
         let call = Call {
             id,
-            ..Call::offered(offered.caller, "inbound".into(), now())
+            ..Call::offered(caller, "inbound".into(), now())
         };
         let rules = self.store.settings().await?.rules;
         let rule = rules.get(&call.caller).copied().unwrap_or_default();

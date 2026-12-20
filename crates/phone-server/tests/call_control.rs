@@ -137,3 +137,12 @@ async fn a_blocked_number_ends_without_ringing() {
     .await;
     assert!(home.gateway.choices(id).is_empty());
 }
+
+#[tokio::test]
+async fn a_caller_without_a_number_stays_anonymous() {
+    for caller in ["", "Restricted", "0312 345678"] {
+        let mut home = Home::start().await;
+        home.offer(LINE, caller);
+        assert_eq!(home.next("incoming").await.caller, "anonymous", "{caller}");
+    }
+}
