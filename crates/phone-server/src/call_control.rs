@@ -323,8 +323,8 @@ impl Actor {
         let id = self.active.as_ref().ok_or(Failure::NotFound)?.call.id;
         let name = recording_name(id)?;
         let request = MediaRequest::Record { name };
-        self.gateway.media(id, &request).await?;
-        Ok(Recording::Pending)
+        let recorded = self.gateway.media(id, &request).await;
+        Ok(recorded.map_or_else(|_| failed("recording_unavailable"), |()| Recording::Pending))
     }
 
     /// Ends the call in the gateway after its end entered the history.

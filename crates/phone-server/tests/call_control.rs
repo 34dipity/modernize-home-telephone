@@ -399,3 +399,16 @@ async fn a_full_store_leaves_the_conversation_without_a_recording() {
     assert_eq!(home.stored(id).await.unwrap().recording, failed);
     assert!(home.gateway.media(id).is_empty());
 }
+
+#[tokio::test]
+async fn a_refused_recording_leaves_the_conversation_connected() {
+    let mut home = Home::with(|config| recorded(config, 60)).await;
+    home.gateway
+        .refuse(Method::POST, "media", StatusCode::SERVICE_UNAVAILABLE);
+    let id = home.connected(LINE).await;
+    let failed = Recording::Failed {
+        reason: "recording_unavailable".into(),
+    };
+    assert_eq!(home.stored(id).await.unwrap().recording, failed);
+    assert!(home.gateway.live(id));
+}
