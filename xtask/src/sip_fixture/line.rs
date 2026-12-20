@@ -4,7 +4,7 @@ use std::{
     io::{Read as _, Write as _},
     net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const MAX_REQUEST_BYTES: u64 = 4096;
@@ -15,6 +15,7 @@ pub struct LabLine {
     listener: TcpListener,
     // A caller never learns this name, so the runner alone ends the line.
     ending: String,
+    patience: Duration,
 }
 
 enum Request {
@@ -22,11 +23,14 @@ enum Request {
     Stop,
 }
 
-fn read(stream: &TcpStream, ending: &str) -> anyhow::Result<Request> {
-    stream.set_read_timeout(Some(REQUEST_TIMEOUT))?;
+fn read(stream: &TcpStream, ending: &str, patience: Duration) -> anyhow::Result<Request> {
+    let deadline = Instant::now() + patience;
     let mut bytes = vec![];
     let mut stream = stream.take(MAX_REQUEST_BYTES);
     while !bytes.ends_with(b"\r\n\r\n") {
+        let left = deadline.saturating_duration_since(Instant::now());
+        ensure!(!left.is_zero(), "the request took too long");
+        stream.get_ref().set_read_timeout(Some(left))?;
         let mut byte = [0];
         stream.read_exact(&mut byte)?;
         bytes.extend(byte);
@@ -62,9 +66,15 @@ fn respond(mut stream: &TcpStream, status: &str) -> std::io::Result<()> {
 
 impl LabLine {
     pub fn bind() -> anyhow::Result<Self> {
+        Self::waiting(REQUEST_TIMEOUT)
+    }
+
+    /// Binds a line that waits at most `patience` for each request.
+    pub fn waiting(patience: Duration) -> anyhow::Result<Self> {
         Ok(Self {
             listener: TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?,
             ending: format!("/stop/{}", uuid::Uuid::new_v4()),
+            patience,
         })
     }
 
@@ -79,7 +89,7 @@ impl LabLine {
     pub fn serve(&self, mut dial: impl FnMut(LabCall) -> anyhow::Result<()>) -> anyhow::Result<()> {
         loop {
             let (stream, _) = self.listener.accept()?;
-            let status = match read(&stream, &self.ending) {
+            let status = match read(&stream, &self.ending, self.patience) {
                 Ok(Request::Stop) => return Ok(()),
                 Ok(Request::Call(call)) => match dial(call) {
                     Ok(()) => "202 Accepted",

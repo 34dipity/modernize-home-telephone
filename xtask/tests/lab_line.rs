@@ -1,6 +1,7 @@
 use std::{
-    io::{Read as _, Write as _},
+    io::{ErrorKind, Read as _, Write as _},
     net::{SocketAddr, TcpStream},
+    time::Duration,
 };
 use xtask::sip_fixture::{LabCall, LabLine};
 
@@ -26,11 +27,18 @@ fn serving<T>(
     dial: impl FnMut(LabCall) -> anyhow::Result<()> + Send,
     check: impl FnOnce(SocketAddr) -> T,
 ) -> T {
-    let line = LabLine::bind().unwrap();
+    serving_on(&LabLine::bind().unwrap(), dial, check)
+}
+
+fn serving_on<T>(
+    line: &LabLine,
+    dial: impl FnMut(LabCall) -> anyhow::Result<()> + Send,
+    check: impl FnOnce(SocketAddr) -> T,
+) -> T {
     assert!(line.address().ip().is_loopback());
     std::thread::scope(|scope| {
         let server = scope.spawn(|| line.serve(dial));
-        let stop = Stop(&line);
+        let stop = Stop(line);
         let checked = check(line.address());
         drop(stop);
         server.join().unwrap().unwrap();
@@ -122,6 +130,34 @@ fn a_refused_call_reports_the_busy_line_and_keeps_serving() {
         Ok(())
     });
     assert_eq!(statuses, ["HTTP/1.1 409 Conflict", "HTTP/1.1 202 Accepted"]);
+}
+
+/// Sends single bytes until the line answers or closes, and reports whether it did so in time.
+fn trickles_until_cut_off(address: SocketAddr) -> bool {
+    let mut stream = TcpStream::connect(address).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_millis(1)))
+        .unwrap();
+    (0..4000).any(|_| {
+        let open = stream.write_all(b"a").and_then(|()| stream.read(&mut [0]));
+        !open
+            .is_err_and(|error| matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut))
+    })
+}
+
+#[test]
+fn a_slow_request_loses_its_connection_and_keeps_the_line_serving() {
+    let line = LabLine::waiting(Duration::from_millis(100)).unwrap();
+    let (cut_off, status) = serving_on(
+        &line,
+        |_| Ok(()),
+        |address| {
+            let cut_off = trickles_until_cut_off(address);
+            (cut_off, status(address, "POST /calls/1/1/1"))
+        },
+    );
+    assert!(cut_off, "the line kept waiting for a slow request");
+    assert_eq!(status, "HTTP/1.1 202 Accepted");
 }
 
 #[test]
