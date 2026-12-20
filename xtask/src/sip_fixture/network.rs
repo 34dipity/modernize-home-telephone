@@ -31,7 +31,7 @@ const SANDBOX: &[&str] = &[
     "64",
 ];
 
-const DOCKER_HANGS: Duration = Duration::from_secs(30);
+pub(super) const DOCKER_HANGS: Duration = Duration::from_secs(30);
 
 // Rusterisk reports this warning and keeps its other calls.
 const UNDELIVERED: &str = "signaling datagram not sent";
@@ -143,7 +143,7 @@ impl PrivateNetwork {
             observer,
             container,
         };
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + DOCKER_HANGS;
         while gateway.channels().is_err() {
             ensure!(
                 Instant::now() < deadline,
@@ -229,7 +229,7 @@ impl Gateway {
     }
 
     pub(super) fn await_call(&self) -> anyhow::Result<()> {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + DOCKER_HANGS;
         while self.channels()?.as_array().is_none_or(Vec::is_empty) {
             ensure!(Instant::now() < deadline, "the gateway admitted no call");
             std::thread::sleep(Duration::from_millis(50));

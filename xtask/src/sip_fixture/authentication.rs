@@ -300,6 +300,19 @@ fn register(network: &PrivateNetwork, purpose: &str) -> anyhow::Result<Vec<PathB
     Ok(artifacts)
 }
 
+/// The answering phone starts first, so its limit includes the start of the caller.
+fn answering_limit(calling: Duration) -> Duration {
+    calling + network::DOCKER_HANGS
+}
+
+#[cfg(test)]
+#[test]
+fn an_answering_phone_outlasts_a_caller_that_docker_starts_late() {
+    let observed_start = Duration::from_secs(10);
+    let calling = TALK + Duration::from_secs(10);
+    assert!(answering_limit(calling) > observed_start + calling);
+}
+
 /// Connects two phones, and calls `observe` until both leave the call.
 fn converse(
     network: &PrivateNetwork,
@@ -320,7 +333,7 @@ fn converse(
         address,
         &[],
         &answering,
-        limit,
+        answering_limit(limit),
     )?;
     answerer.await_listening()?;
     let scenario = scenario(user, false, true, true, PASSWORD, talk);
