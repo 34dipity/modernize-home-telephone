@@ -15,7 +15,7 @@ use phone_core::{
     home::{BROWSER, EVERY_PHONE, HANDSET},
     plugins::route_with_optional_reception,
 };
-use rusterisk_client::{CallEvent, CallSnapshot};
+use rusterisk_client::{CallEvent, CallSnapshot, CallState};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio_util::sync::CancellationToken;
@@ -122,9 +122,8 @@ impl Actor {
                 Ok(())
             }
             CallEvent::Incoming { call } => self.offer(call).await,
-            CallEvent::Updated { .. }
-            | CallEvent::RecordingFinished { .. }
-            | CallEvent::Digit { .. } => Ok(()),
+            CallEvent::Updated { call } => self.update(&call).await,
+            CallEvent::RecordingFinished { .. } | CallEvent::Digit { .. } => Ok(()),
         }
     }
 
@@ -159,6 +158,27 @@ impl Actor {
         }
         self.gateway.choose(id, EVERY_PHONE).await?;
         self.transition(Action::Ring, "ringing").await
+    }
+
+    async fn update(&mut self, changed: &CallSnapshot) -> Result<(), Failure> {
+        let id = identity(changed)?;
+        if self
+            .active
+            .as_ref()
+            .is_none_or(|active| active.call.id != id)
+        {
+            return Ok(());
+        }
+        match changed.state {
+            CallState::Connected => self.transition(Action::Connect, "connected").await,
+            CallState::AwaitingDestination
+            | CallState::Calling
+            | CallState::Routing
+            | CallState::Ringing
+            | CallState::Answered
+            | CallState::Ended
+            | CallState::Interrupted => Ok(()),
+        }
     }
 
     async fn end(&mut self, reason: &str) -> Result<(), Failure> {

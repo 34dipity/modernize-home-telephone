@@ -184,3 +184,17 @@ async fn a_phone_reaches_the_number_that_it_dialed() {
     assert_eq!(home.next("dialing").await.phase, Phase::Ringing);
     assert_eq!(home.gateway.choices(id), [NUMBER]);
 }
+
+#[tokio::test]
+async fn the_call_connects_after_both_people_can_talk() {
+    let mut home = Home::start().await;
+    let id = home.offer(LINE, NUMBER);
+    home.gateway.wait_choice(id).await;
+    home.gateway.update(id, "answered");
+    home.gateway.update(id, "connected");
+    home.gateway.update(id, "connected");
+    assert_eq!(home.next("connected").await.phase, Phase::Connected);
+    let events = home.control.store.events_after(0).await.unwrap();
+    let kinds: Vec<_> = events.iter().map(|event| event.kind.as_str()).collect();
+    assert_eq!(kinds, ["incoming", "ringing", "connected"]);
+}
