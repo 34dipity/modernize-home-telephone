@@ -15,7 +15,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::sync::broadcast;
+use tokio::sync::{Semaphore, broadcast};
 
 pub const PASSWORD: &str = "gateway-password";
 const AUTHORIZATION: &str = "Basic aG9tZXBob25lOmdhdGV3YXktcGFzc3dvcmQ=";
@@ -32,6 +32,7 @@ struct Calls {
     live: BTreeMap<String, Value>,
     requests: Vec<Request>,
     refusals: Vec<(Method, &'static str, StatusCode)>,
+    held: Option<Arc<Semaphore>>,
 }
 
 #[derive(Clone)]
@@ -104,6 +105,19 @@ impl Gateway {
 
     pub fn accept(&self) {
         self.shared.calls.lock().unwrap().refusals.clear();
+    }
+
+    /// Delays the answer to each later choice until the returned permits allow it.
+    pub fn hold_choices(&self) -> Arc<Semaphore> {
+        let held = Arc::new(Semaphore::new(0));
+        self.shared.calls.lock().unwrap().held = Some(held.clone());
+        held
+    }
+
+    /// The number of event streams that the telephone server opened.
+    pub fn streams(&self) -> usize {
+        let opened = self.requests().into_iter();
+        opened.filter(|request| request.path == "/events").count()
     }
 
     pub fn requests(&self) -> Vec<Request> {
@@ -278,6 +292,10 @@ async fn operation(
     };
     match (method, operation.as_str()) {
         (Method::PUT, "destination") => {
+            let held = shared.calls.lock().unwrap().held.clone();
+            if let Some(held) = held {
+                held.acquire().await.unwrap().forget();
+            }
             match shared.update(&id, "ringing", body["destination"].as_str()) {
                 Some(call) => Json(call).into_response(),
                 None => refusal(StatusCode::NOT_FOUND),

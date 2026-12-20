@@ -720,6 +720,35 @@ async fn a_lost_stream_never_hides_a_refused_hangup() {
     assert_eq!(home.next("ringing").await.id, next);
 }
 
+#[tokio::test]
+async fn an_ended_stream_never_proves_that_the_server_knows_the_calls() {
+    let home = Home::start().await;
+    let answers = home.gateway.hold_choices();
+    let id = home.offer(LINE, NUMBER);
+    home.gateway.wait_choice(id).await;
+    assert!(home.control.initialized());
+    // The server waits for the answer, so the lists of the next streams stay in its queue.
+    for streams in 2..=3 {
+        home.gateway.disconnect();
+        home.until("the server opened no other stream", |home| {
+            home.gateway.streams() == streams
+        })
+        .await;
+        assert!(!home.control.initialized(), "stream {streams}");
+    }
+    answers.add_permits(1);
+    home.until("the server never read the second list", |home| {
+        home.gateway.choices(id).len() == 2
+    })
+    .await;
+    assert!(!home.control.initialized(), "the second stream ended");
+    answers.add_permits(1);
+    home.until("the server never read the last list", |home| {
+        home.control.initialized()
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shutdown_releases_the_database_before_returning() {
     let gateway = Gateway::start().await;

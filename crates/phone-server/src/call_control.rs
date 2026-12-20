@@ -46,7 +46,11 @@ pub enum Failure {
 }
 
 enum Request {
-    Event(CallEvent),
+    Event {
+        /// The number of event streams that ended before this one.
+        stream: u64,
+        event: CallEvent,
+    },
     Lost,
     Command {
         id: Uuid,
@@ -66,7 +70,9 @@ enum Request {
 struct Interface {
     sender: mpsc::Sender<Request>,
     ready: watch::Receiver<bool>,
-    initialized: watch::Receiver<bool>,
+    /// The stream whose calls the server knows.
+    known: watch::Receiver<Option<u64>>,
+    ended_streams: watch::Receiver<u64>,
     stop: CancellationToken,
     stopped: CancellationToken,
 }
@@ -106,7 +112,8 @@ impl Control {
         store.pause_background(true);
         let (sender, receiver) = mpsc::channel(REQUEST_CAPACITY);
         let (ready, readiness) = watch::channel(false);
-        let (initialized, initialization) = watch::channel(false);
+        let (known, knowledge) = watch::channel(None);
+        let (ended, ended_streams) = watch::channel(0);
         let stop = CancellationToken::new();
         let stopped = CancellationToken::new();
         let control = Self {
@@ -115,7 +122,8 @@ impl Control {
             inner: Arc::new(Interface {
                 sender: sender.clone(),
                 ready: readiness,
-                initialized: initialization,
+                known: knowledge,
+                ended_streams,
                 stop: stop.clone(),
                 stopped: stopped.clone(),
             }),
@@ -126,7 +134,8 @@ impl Control {
             gateway: gateway.clone(),
             store: control.store.clone(),
             ready,
-            initialized,
+            known,
+            stream: 0,
             maintenance: start.maintenance,
             transcripts: start.transcripts,
             active: None,
@@ -138,7 +147,7 @@ impl Control {
             running.await;
             stopped.cancel();
         });
-        tokio::spawn(follow(gateway, sender, reconnect, stop));
+        tokio::spawn(follow(gateway, sender, ended, reconnect, stop));
         control
     }
 
@@ -155,8 +164,10 @@ impl Control {
     }
 
     /// Reports whether the server knows every call of the gateway.
+    /// The list of a stream that already ended proves nothing.
     pub fn initialized(&self) -> bool {
-        *self.inner.initialized.borrow() && !self.inner.sender.is_closed()
+        let current = *self.inner.ended_streams.borrow();
+        *self.inner.known.borrow() == Some(current) && !self.inner.sender.is_closed()
     }
 
     pub async fn maintenance(&self, enabled: bool) -> Result<(), Failure> {
@@ -241,7 +252,9 @@ struct Actor {
     gateway: CallGateway,
     store: Store,
     ready: watch::Sender<bool>,
-    initialized: watch::Sender<bool>,
+    known: watch::Sender<Option<u64>>,
+    /// The event stream that the last event came from.
+    stream: u64,
     maintenance: bool,
     transcripts: bool,
     active: Option<Active>,
@@ -265,10 +278,11 @@ impl Actor {
                 request = receiver.recv() => request,
             };
             match request {
-                Some(Request::Event(event)) => {
+                Some(Request::Event { stream, event }) => {
+                    self.stream = stream;
                     if let Err(error) = self.event(event).await {
                         tracing::warn!(operation = "gateway_event", code = "event_failed", %error);
-                        if !*self.initialized.borrow() {
+                        if self.known.borrow().is_none() {
                             self.reconnect.notify_one();
                         }
                     }
@@ -297,7 +311,7 @@ impl Actor {
             return Err(Failure::Busy);
         }
         self.maintenance = enabled;
-        let known = *self.initialized.borrow();
+        let known = self.known.borrow().is_some();
         self.open(known);
         Ok(())
     }
@@ -405,7 +419,7 @@ impl Actor {
     fn open(&self, known: bool) {
         let ready = known && !self.maintenance;
         self.store.pause_background(!ready);
-        self.initialized.send_replace(known);
+        self.known.send_replace(known.then_some(self.stream));
         self.ready.send_replace(ready);
     }
 
@@ -756,10 +770,11 @@ async fn expired(deadline: Option<(Instant, Due)>) -> Due {
 async fn follow(
     gateway: CallGateway,
     sender: mpsc::Sender<Request>,
+    ended: watch::Sender<u64>,
     reconnect: Arc<Notify>,
     stop: CancellationToken,
 ) {
-    loop {
+    for stream in 0.. {
         let connection = tokio::select! {
             () = stop.cancelled() => return,
             connection = gateway.events() => connection,
@@ -772,11 +787,12 @@ async fn follow(
                     event = events.next() => event,
                 };
                 let Ok(Some(event)) = event else { break };
-                if sender.send(Request::Event(event)).await.is_err() {
+                if sender.send(Request::Event { stream, event }).await.is_err() {
                     return;
                 }
             }
         }
+        ended.send_replace(stream + 1);
         if sender.send(Request::Lost).await.is_err() {
             return;
         }
