@@ -345,6 +345,17 @@ async fn a_ringing_without_a_history_has_the_same_limit() {
 }
 
 #[tokio::test]
+async fn an_answer_without_a_history_ends_the_ringing_limit() {
+    let home = Home::with(|config| config.timers.ringing_seconds = 1).await;
+    refuse_new_rows(home.directory.path());
+    let id = home.offer(LINE, NUMBER);
+    home.gateway.update(id, "ringing");
+    home.gateway.update(id, "answered");
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(home.gateway.live(id));
+}
+
+#[tokio::test]
 async fn an_answered_call_waits_for_its_audio_without_the_ringing_limit() {
     let mut home = Home::with(|config| config.timers.ringing_seconds = 1).await;
     let id = home.offer(LINE, NUMBER);

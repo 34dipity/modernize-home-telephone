@@ -698,8 +698,15 @@ impl Actor {
         let Some(line) = self.line.as_mut().filter(|line| line.id == id) else {
             return;
         };
-        if matches!(state, CallState::Calling | CallState::Ringing) {
-            line.answer_by.get_or_insert(answer_by);
+        match state {
+            CallState::Calling | CallState::Ringing => {
+                line.answer_by.get_or_insert(answer_by);
+            }
+            CallState::Answered
+            | CallState::Connected
+            | CallState::Ended
+            | CallState::Interrupted => line.answer_by = None,
+            CallState::AwaitingDestination | CallState::Routing => {}
         }
     }
 
