@@ -91,3 +91,17 @@ fn a_customized_previous_gateway_needs_explicit_call_settings() {
         assert_eq!(fs::read_to_string(&path).unwrap(), custom);
     }
 }
+
+#[test]
+fn an_asterisk_installation_also_gets_the_call_settings() {
+    let root = tempfile::tempdir().unwrap();
+    installation(root.path());
+    let config = root.path().join("config");
+    fs::remove_dir_all(config.join("rusterisk")).unwrap();
+    for (name, body) in xtask::asterisk::render(&configuration()).unwrap() {
+        fs::write(config.join(name), body).unwrap();
+    }
+    prepare_calls(root.path()).unwrap();
+    let settings = fs::read_to_string(root.path().join(SETTINGS)).unwrap();
+    assert_eq!(settings, call_settings(&configuration()).unwrap());
+}
