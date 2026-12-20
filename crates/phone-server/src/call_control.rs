@@ -160,6 +160,7 @@ impl Actor {
         match command {
             Command::Hangup => self.end("local_hangup").await,
             Command::Hold => {
+                self.allowed(Action::Hold)?;
                 let side = self.outside()?;
                 let sound = SoundId::try_from(HOLD_SOUND.to_owned()).ok();
                 let hold = MediaRequest::Hold { side, sound };
@@ -167,6 +168,7 @@ impl Actor {
                 self.transition(Action::Hold, "state").await
             }
             Command::Resume => {
+                self.allowed(Action::Resume)?;
                 let resume = MediaRequest::Resume {
                     side: self.outside()?,
                 };
@@ -174,16 +176,27 @@ impl Actor {
                 self.transition(Action::Resume, "state").await
             }
             Command::Dtmf { digits } => {
+                self.allowed(Action::Dtmf)?;
                 if !valid_tones(&digits) {
                     return Err(Failure::InvalidInput);
                 }
                 let side = self.outside()?;
                 let tones = MediaRequest::SendDigits { side, digits };
+                let call = active.call.clone();
                 self.gateway.media(id, &tones).await?;
-                self.transition(Action::Dtmf, "state").await
+                Ok(call)
             }
             Command::Answer | Command::Takeover => Err(Failure::InvalidTransition),
         }
+    }
+
+    /// The phase that an action leads to.
+    fn allowed(&self, action: Action) -> Result<Phase, Failure> {
+        let active = self.active.as_ref().ok_or(Failure::NotFound)?;
+        let phase = phone_core::Phase::from(active.call.phase).apply(action);
+        phase
+            .map(Phase::from)
+            .map_err(|_| Failure::InvalidTransition)
     }
 
     /// The side of the call that the telephone line carries.
@@ -304,11 +317,9 @@ impl Actor {
     }
 
     async fn transition(&mut self, action: Action, kind: &str) -> Result<Call, Failure> {
+        let phase = self.allowed(action)?;
         let active = self.active.as_mut().ok_or(Failure::NotFound)?;
-        let phase = phone_core::Phase::from(active.call.phase)
-            .apply(action)
-            .map_err(|_| Failure::InvalidTransition)?;
-        active.call.phase = phase.into();
+        active.call.phase = phase;
         active.answer_by = None;
         let call = active.call.clone();
         self.publish(&call, kind).await?;

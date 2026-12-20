@@ -331,3 +331,27 @@ async fn keypad_tones_reach_the_outside_person() {
         );
     }
 }
+
+#[tokio::test]
+async fn commands_need_a_live_call_in_a_suitable_phase() {
+    let mut home = Home::start().await;
+    let id = home.offer(LINE, NUMBER);
+    home.next("ringing").await;
+    for command in [
+        Command::Hold,
+        Command::Resume,
+        Command::Dtmf { digits: "1".into() },
+    ] {
+        let refused = home.control.command(id, command).await;
+        assert!(
+            matches!(refused, Err(Failure::InvalidTransition)),
+            "{refused:?}"
+        );
+    }
+    let unknown = home.control.command(Uuid::new_v4(), Command::Hangup).await;
+    assert!(matches!(unknown, Err(Failure::NotFound)), "{unknown:?}");
+    home.control.command(id, Command::Hangup).await.unwrap();
+    let repeated = home.control.command(id, Command::Hangup).await;
+    assert!(matches!(repeated, Err(Failure::NotFound)), "{repeated:?}");
+    assert!(home.gateway.media(id).is_empty());
+}
