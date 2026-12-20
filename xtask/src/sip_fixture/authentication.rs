@@ -190,7 +190,7 @@ fn message(
         "Content-Length: 0\n\n"
     };
     format!(
-        "<send{retransmit}><![CDATA[\n{method} {uri} SIP/2.0\nVia: SIP/2.0/UDP [local_ip]:[local_port];branch=z9hG4bK-[call_number]-{branch}\nFrom: <sip:{from}@[remote_ip]>;tag=[call_number]\nTo: <sip:{to}@[remote_ip]>{tag}\nCall-ID: [call_id]\nCSeq: {sequence} {method}\nContact: <sip:{user}@[local_ip]:[local_port]>\nMax-Forwards: 70\nExpires: 600\n{auth}{content}]]></send>\n"
+        "<send{retransmit}><![CDATA[\n{method} {uri} SIP/2.0\nVia: SIP/2.0/UDP [local_ip]:[local_port];branch=z9hG4bK-[call_id]-{branch}\nFrom: <sip:{from}@[remote_ip]>;tag=[call_number]\nTo: <sip:{to}@[remote_ip]>{tag}\nCall-ID: [call_id]\nCSeq: {sequence} {method}\nContact: <sip:{user}@[local_ip]:[local_port]>\nMax-Forwards: 70\nExpires: 600\n{auth}{content}]]></send>\n"
     )
 }
 

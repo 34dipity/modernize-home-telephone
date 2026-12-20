@@ -164,12 +164,7 @@ impl PrivateNetwork {
         let dialog = uuid::Uuid::new_v4().simple().to_string();
         let [scenario_file, log, report] =
             ["xml", "log", "csv"].map(|kind| self.directory.join(format!("{name}.{kind}")));
-        crate::operations::private_file(
-            &scenario_file,
-            scenario
-                .replace("z9hG4bK-[call_number]-", &format!("z9hG4bK-{dialog}-"))
-                .as_bytes(),
-        )?;
+        crate::operations::private_file(&scenario_file, scenario.as_bytes())?;
         let output = std::fs::File::create(&log)?;
         let container = Owned::container("client");
         let child = Command::new("docker")
@@ -187,7 +182,7 @@ impl PrivateNetwork {
             .args(["-sf", &format!("/artifacts/{name}.xml")])
             .args(["-i", address, "-p", "5060", "-mi", address, "-mp", "16000"])
             .args(["-rtp_echo", "-m", "1", "-nostdin"])
-            .args(["-cid_str", &format!("{dialog}-[call_number]@[local_ip]")])
+            .args(["-cid_str", &format!("{dialog}-%u")])
             .args(["-timeout", &format!("{}s", limit.as_secs())])
             .args(["-timeout_error", "-trace_stat", "-fd", "1"])
             .args(["-stf", &format!("/artifacts/{name}.csv")])

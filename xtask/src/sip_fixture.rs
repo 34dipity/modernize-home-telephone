@@ -179,8 +179,9 @@ impl Line {
 
 /// The role of a telephone that sends the first request to the gateway.
 /// SIPp alone repeats its dialog identity in each container, and the gateway refuses the repetition.
+/// The identity also names each transaction, so it contains no `@`.
 fn client_role(authority: &str, steps: &str) -> [String; 7] {
-    let dialog = format!("{}-%u@%s", uuid::Uuid::new_v4());
+    let dialog = format!("{}-%u", uuid::Uuid::new_v4());
     [
         GATEWAY_ADDRESS,
         "-auth_uri",
@@ -502,5 +503,31 @@ fn the_gateway_never_meets_the_same_dialog_again() {
         option.map(|at| role[at + 1].clone())
     };
     let first = dialog().expect("SIPp repeats its own dialog identity");
+    assert!(
+        !first.contains('@'),
+        "a transaction identity refuses {first}"
+    );
     assert_ne!(Some(first), dialog());
+}
+
+#[cfg(test)]
+#[test]
+fn every_transaction_of_a_telephone_belongs_to_its_dialog() {
+    for register in [true, false] {
+        let steps = scenario("handset", register, true, true, "secret", Duration::ZERO);
+        let mut transactions: Vec<_> = steps
+            .lines()
+            .filter_map(|line| line.split_once(";branch="))
+            .map(|(_, branch)| branch)
+            .collect();
+        assert!(!transactions.is_empty());
+        let strays = transactions
+            .iter()
+            .filter(|branch| !branch.starts_with("z9hG4bK-[call_id]-"));
+        assert_eq!(strays.count(), 0, "{transactions:?}");
+        let requests = steps.matches("<send retrans=").count();
+        transactions.sort_unstable();
+        transactions.dedup();
+        assert!(transactions.len() >= requests, "{transactions:?}");
+    }
 }
