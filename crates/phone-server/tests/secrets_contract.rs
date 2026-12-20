@@ -24,7 +24,7 @@ fn optional_nas_and_notification_credentials_fail_independently() {
             .unwrap();
             assert_eq!(loaded.nas_credentials.is_some(), nas_available);
             assert_eq!(loaded.ntfy_token.is_some(), ntfy_available);
-            assert_eq!(loaded.ari_password, "lab-ari-password");
+            assert_eq!(loaded.gateway_password, "lab-ari-password");
         }
     }
     for (username, password) in [
@@ -58,7 +58,7 @@ fn missing_ntfy_credentials_do_not_prevent_loading_the_call_service() {
     )
     .unwrap();
     let loaded = Secrets::from_lookup_for_calls(&config, |_| None, None).unwrap();
-    assert_eq!(loaded.ari_password, "lab-ari-password");
+    assert_eq!(loaded.gateway_password, "lab-ari-password");
     assert!(loaded.ntfy_token.is_none());
     let mut production = config;
     production.mode = phone_server::config::Mode::Production;

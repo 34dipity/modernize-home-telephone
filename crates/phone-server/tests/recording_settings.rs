@@ -45,7 +45,7 @@ async fn nas_settings_migrate_effective_retention_without_applying_legacy_expiry
         None,
     )
     .unwrap();
-    let gateway = CallGateway::new(&config.gateway, &secrets.ari_password).unwrap();
+    let gateway = CallGateway::new(&config.gateway, &secrets.gateway_password).unwrap();
     let control = Control::start(config.clone(), gateway.clone(), store);
     let app = router(config, control.clone(), gateway, secrets);
     let response = app

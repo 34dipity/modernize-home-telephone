@@ -102,7 +102,7 @@ struct System {
 impl System {
     async fn open(config: &Config, secrets: &Secrets) -> anyhow::Result<Self> {
         let store = Store::open(&config.data_dir.join("phone.sqlite")).await?;
-        let gateway = CallGateway::new(&config.gateway, &secrets.ari_password)?;
+        let gateway = CallGateway::new(&config.gateway, &secrets.gateway_password)?;
         let control = Control::start(config.clone(), gateway.clone(), store.clone());
         tokio::time::timeout(Duration::from_secs(10), control.wait_ready()).await??;
         let processor = Processor::new(config.clone(), gateway.clone(), store.clone(), None)?

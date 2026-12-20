@@ -26,7 +26,7 @@ async fn app(production: bool) -> (axum::Router, tempfile::TempDir) {
         config.public_origin = "https://phone.example.ts.net".into();
     }
     let secrets = Secrets {
-        ari_password: "password".into(),
+        gateway_password: "password".into(),
         sip_password: "sip-password".into(),
         api_token: Some("a".repeat(32)),
         openai_key: None,
@@ -35,7 +35,7 @@ async fn app(production: bool) -> (axum::Router, tempfile::TempDir) {
         ntfy_token: None,
         nas_credentials: None,
     };
-    let gateway = CallGateway::new(&config.gateway, &secrets.ari_password).unwrap();
+    let gateway = CallGateway::new(&config.gateway, &secrets.gateway_password).unwrap();
     let store = Store::open(&dir.path().join("phone.sqlite")).await.unwrap();
     let control = Control::start(config.clone(), gateway.clone(), store);
     (router(config, control, gateway, secrets), dir)

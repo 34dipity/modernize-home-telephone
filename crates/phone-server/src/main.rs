@@ -154,7 +154,7 @@ async fn main() -> anyhow::Result<()> {
             code = "startup_cleanup_failed"
         );
     }
-    let gateway = CallGateway::new(&config.gateway, &secrets.ari_password)?;
+    let gateway = CallGateway::new(&config.gateway, &secrets.gateway_password)?;
     let control = Control::start_quiesced(
         config.clone(),
         gateway.clone(),

@@ -28,7 +28,7 @@ impl Candidate {
         };
         config.gateway.url = gateway.url.clone();
         let secrets = Secrets {
-            ari_password: PASSWORD.into(),
+            gateway_password: PASSWORD.into(),
             sip_password: "test-password".into(),
             api_token: Some(TOKEN.into()),
             openai_key: None,

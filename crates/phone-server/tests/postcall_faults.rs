@@ -325,7 +325,6 @@ async fn stalled_cloud_inference_cannot_block_recording_capture_or_quota_enforce
     let bytes = wav();
     let app=Router::new()
         .route("/rusterisk/recordings/{name}/archive",get(move ||{let bytes=bytes.clone();async move{bytes}}))
-        .route("/ari/recordings/stored/{name}",axum::routing::delete(||async{StatusCode::NO_CONTENT}))
         .route("/v1/audio/transcriptions",post(move || {let signal=signal.clone();let barrier=barrier.clone();async move{signal.notify_one();barrier.notified().await;Json(serde_json::json!({"text":"試験の用件です。"}))}}))
         .route("/v1/responses",post(||async{Json(serde_json::json!({"output":[{"content":[{"type":"output_text","text":"{\"summary\":\"試験通話です。\"}"}]}]}))}));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

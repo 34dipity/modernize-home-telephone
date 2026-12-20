@@ -32,7 +32,8 @@ pub struct Config {
     #[serde(rename = "allowed_users", skip_serializing)]
     pub legacy_allowed_users: Vec<String>,
     pub api_token_env: String,
-    pub ari: Ari,
+    #[serde(rename = "ari", skip_serializing)]
+    pub old_gateway: OldGateway,
     pub gateway: Gateway,
     pub ai: Ai,
     pub sip: Sip,
@@ -42,9 +43,10 @@ pub struct Config {
     pub notifications: Notifications,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+/// The settings of the gateway before the call API, which an installation can still contain.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct Ari {
+pub struct OldGateway {
     pub url: String,
     pub username: String,
     pub password_env: String,
@@ -74,10 +76,12 @@ pub struct Sip {
     pub domain: String,
     pub username: String,
     pub password_env: String,
-    #[serde(deserialize_with = "browser_endpoint")]
-    pub browser_endpoint: String,
-    pub handset_endpoint: String,
-    pub carrier_endpoint: String,
+    #[serde(rename = "browser_endpoint", skip_serializing)]
+    pub old_browser_endpoint: Option<String>,
+    #[serde(rename = "handset_endpoint", skip_serializing)]
+    pub old_handset_endpoint: Option<String>,
+    #[serde(rename = "carrier_endpoint", skip_serializing)]
+    pub old_carrier_endpoint: Option<String>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -165,7 +169,7 @@ impl Default for Config {
             public_origin: DEFAULT_PUBLIC_ORIGIN.into(),
             legacy_allowed_users: vec![],
             api_token_env: "HOMEPHONE_API_TOKEN".into(),
-            ari: Ari::default(),
+            old_gateway: OldGateway::default(),
             gateway: Gateway::default(),
             ai: Ai::default(),
             sip: Sip::default(),
@@ -176,7 +180,7 @@ impl Default for Config {
         }
     }
 }
-impl Default for Ari {
+impl Default for OldGateway {
     fn default() -> Self {
         Self {
             url: DEFAULT_ARI_URL.into(),
@@ -218,19 +222,11 @@ impl Default for Sip {
             domain: "homephone.invalid".into(),
             username: "browser".into(),
             password_env: "HOMEPHONE_SIP_PASSWORD".into(),
-            browser_endpoint: "PJSIP/browser".into(),
-            handset_endpoint: "PJSIP/handset".into(),
-            carrier_endpoint: "fxo".into(),
+            old_browser_endpoint: None,
+            old_handset_endpoint: None,
+            old_carrier_endpoint: None,
         }
     }
-}
-fn browser_endpoint<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-    let endpoint = String::deserialize(deserializer)?;
-    Ok(if endpoint == "Local/browser@home-endpoint" {
-        "PJSIP/browser".into()
-    } else {
-        endpoint
-    })
 }
 impl Default for Storage {
     fn default() -> Self {
@@ -304,14 +300,14 @@ impl Config {
             self.notifications.ntfy.is_none() || cfg!(feature = "plugin-ntfy"),
             "ntfy plugin is not installed"
         );
-        let ari = url::Url::parse(&self.ari.url)?;
+        let gateway = url::Url::parse(&self.gateway.url)?;
         ensure!(
-            matches!(ari.scheme(), "http" | "https")
-                && ari.host_str().is_some()
-                && ari.username().is_empty()
-                && ari.password().is_none()
-                && ari.path().ends_with("/ari/"),
-            "invalid ARI URL"
+            matches!(gateway.scheme(), "http" | "https")
+                && gateway.host_str().is_some()
+                && gateway.username().is_empty()
+                && gateway.password().is_none()
+                && gateway.path() == "/",
+            "invalid gateway URL"
         );
         ensure!(
             self.storage.retention_days <= MAX_RETENTION_DAYS,
@@ -388,7 +384,7 @@ impl Config {
                 }
                 let reserved = [
                     &self.api_token_env,
-                    &self.ari.password_env,
+                    &self.gateway.password_env,
                     &self.sip.password_env,
                     &self.ai.key_env,
                     &self.notifications.webhook_secret_env,
@@ -424,7 +420,7 @@ impl Config {
         }
         for name in [
             &self.api_token_env,
-            &self.ari.password_env,
+            &self.gateway.password_env,
             &self.ai.key_env,
             &self.sip.password_env,
             &self.notifications.webhook_secret_env,
@@ -441,12 +437,7 @@ impl Config {
                 "invalid secret environment variable name"
             );
         }
-        for value in [
-            &self.ari.username,
-            &self.ari.application,
-            &self.sip.username,
-            &self.sip.carrier_endpoint,
-        ] {
+        for value in [&self.gateway.username, &self.sip.username] {
             ensure!(
                 !value.is_empty()
                     && value

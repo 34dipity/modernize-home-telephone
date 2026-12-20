@@ -8,7 +8,7 @@ use crate::config::{Config, Mode};
 
 #[derive(Clone)]
 pub struct Secrets {
-    pub ari_password: String,
+    pub gateway_password: String,
     pub sip_password: String,
     pub api_token: Option<String>,
     pub openai_key: Option<String>,
@@ -220,7 +220,7 @@ impl Secrets {
             })
             .transpose()?;
         let secrets = Self {
-            ari_password: required(&config.ari.password_env, "lab-ari-password")?,
+            gateway_password: required(&config.gateway.password_env, "lab-ari-password")?,
             sip_password: required(&config.sip.password_env, "lab-sip-password")?,
             api_token,
             openai_key: lookup(&config.ai.key_env),

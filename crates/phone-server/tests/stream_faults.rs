@@ -23,7 +23,7 @@ async fn committed_background_updates_and_deletions_wake_the_stream_before_its_p
     };
     config.gateway.url = "http://127.0.0.1:0/".into();
     let secrets = Secrets {
-        ari_password: "local-test".into(),
+        gateway_password: "local-test".into(),
         sip_password: "local-test".into(),
         api_token: None,
         openai_key: None,
@@ -32,7 +32,7 @@ async fn committed_background_updates_and_deletions_wake_the_stream_before_its_p
         ntfy_token: None,
         nas_credentials: None,
     };
-    let gateway = CallGateway::new(&config.gateway, &secrets.ari_password).unwrap();
+    let gateway = CallGateway::new(&config.gateway, &secrets.gateway_password).unwrap();
     let store = Store::open(&root.path().join("phone.sqlite"))
         .await
         .unwrap();
@@ -107,7 +107,7 @@ async fn an_idle_event_stream_observes_gateway_readiness_changes_without_call_ev
     };
     config.gateway.url = source.url.clone();
     let secrets = Secrets {
-        ari_password: gateway::PASSWORD.into(),
+        gateway_password: gateway::PASSWORD.into(),
         sip_password: "local-test".into(),
         api_token: None,
         openai_key: None,
@@ -116,7 +116,7 @@ async fn an_idle_event_stream_observes_gateway_readiness_changes_without_call_ev
         ntfy_token: None,
         nas_credentials: None,
     };
-    let gateway = CallGateway::new(&config.gateway, &secrets.ari_password).unwrap();
+    let gateway = CallGateway::new(&config.gateway, &secrets.gateway_password).unwrap();
     let store = Store::open(&root.path().join("phone.sqlite"))
         .await
         .unwrap();

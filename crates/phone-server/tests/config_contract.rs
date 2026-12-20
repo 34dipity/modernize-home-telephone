@@ -1,14 +1,23 @@
 use phone_server::config::{Config, Mode, valid_number};
 
+const OLD_GATEWAY: &str = "[ari]
+url = 'http://127.0.0.1:8088/ari/'
+username = 'homephone'
+password_env = 'HOMEPHONE_ARI_PASSWORD'
+application = 'homephone'
+[sip]
+browser_endpoint = 'Local/browser@home-endpoint'
+handset_endpoint = 'PJSIP/handset'
+carrier_endpoint = 'fxo'
+";
+
 #[test]
-fn browser_calls_use_registered_sip_for_new_and_existing_configurations() {
-    use phone_server::config::Sip;
-    let default: Sip = toml::from_str("").unwrap();
-    assert_eq!(default.browser_endpoint, "PJSIP/browser");
-    let saved: Sip = toml::from_str("browser_endpoint = 'Local/browser@home-endpoint'").unwrap();
-    assert_eq!(saved.browser_endpoint, default.browser_endpoint);
-    let custom: Sip = toml::from_str("browser_endpoint = 'PJSIP/office'").unwrap();
-    assert_eq!(custom.browser_endpoint, "PJSIP/office");
+fn the_settings_of_the_old_gateway_load_and_disappear() {
+    let config: Config = toml::from_str(OLD_GATEWAY).unwrap();
+    config.validate().unwrap();
+    let written = toml::to_string(&config).unwrap();
+    assert!(!written.contains("[ari]"), "{written}");
+    assert!(!written.contains("_endpoint"), "{written}");
 }
 
 #[test]
