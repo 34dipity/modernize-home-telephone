@@ -466,3 +466,20 @@ async fn a_refused_hangup_is_repeated_until_the_line_is_free() {
     assert_eq!(home.next("ringing").await.id, next);
     home.control.deletable(id).await.unwrap();
 }
+
+#[tokio::test]
+async fn a_hangup_frees_the_line_while_the_history_is_locked() {
+    let mut home = Home::start().await;
+    let id = home.connected(LINE).await;
+    let database = home.directory.path().join("phone.sqlite");
+    let other = rusqlite::Connection::open(database).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let refused = home.control.command(id, Command::Hangup).await;
+    assert!(refused.is_err(), "{refused:?}");
+    assert!(!home.gateway.live(id));
+    other.execute_batch("ROLLBACK").unwrap();
+    let ended = home.next("ended").await;
+    assert_eq!(ended.reason.as_deref(), Some("local_hangup"));
+    let next = home.offer(LINE, NUMBER);
+    assert_eq!(home.next("ringing").await.id, next);
+}

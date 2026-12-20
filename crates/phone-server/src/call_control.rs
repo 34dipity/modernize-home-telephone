@@ -125,6 +125,7 @@ struct Active {
     answer_by: Option<Instant>,
     record_until: Option<Instant>,
     close_again: Option<Instant>,
+    unsaved: bool,
 }
 
 enum Due {
@@ -140,6 +141,7 @@ impl Active {
             answer_by: None,
             record_until: None,
             close_again: None,
+            unsaved: false,
         }
     }
 }
@@ -368,8 +370,7 @@ impl Actor {
         match changed.state {
             CallState::Connected => self.connect().await,
             CallState::Ended | CallState::Interrupted => {
-                self.finish("remote_hangup").await?;
-                self.active = None;
+                self.end("remote_hangup").await?;
                 Ok(())
             }
             CallState::AwaitingDestination
@@ -411,27 +412,38 @@ impl Actor {
         Ok(recorded.map_or_else(|_| failed("recording_unavailable"), |()| Recording::Pending))
     }
 
-    /// Ends the call in the gateway after its end entered the history.
+    /// Ends the call in the history and in the gateway.
     async fn end(&mut self, reason: &str) -> Result<Call, Failure> {
-        let ended = self.finish(reason).await?;
+        let phase = self.allowed(Action::End)?;
+        let active = self.active.as_mut().ok_or(Failure::NotFound)?;
+        active.call.phase = phase;
+        active.call.ended_at = Some(now());
+        active.call.reason = Some(reason.into());
+        active.answer_by = None;
+        active.record_until = None;
+        active.unsaved = true;
+        let ended = active.call.clone();
         self.close().await?;
         Ok(ended)
     }
 
-    /// Frees the line, and keeps the ended call for another attempt after a refusal.
+    /// Frees the line even while the history refuses the end, and tries both again later.
     async fn close(&mut self) -> Result<(), Failure> {
-        let active = self.active.as_mut().ok_or(Failure::NotFound)?;
-        active.close_again = Some(Instant::now() + CLOSE_AGAIN_AFTER);
-        self.gateway.end(active.call.id).await?;
+        let active = self.active.as_ref().ok_or(Failure::NotFound)?;
+        let call = active.call.clone();
+        let saved = if active.unsaved {
+            self.publish(&call, "ended").await
+        } else {
+            Ok(())
+        };
+        let freed = self.gateway.end(call.id).await;
+        if let Some(active) = &mut self.active {
+            active.unsaved = saved.is_err();
+            active.close_again = Some(Instant::now() + CLOSE_AGAIN_AFTER);
+        }
+        saved.and(freed)?;
         self.active = None;
         Ok(())
-    }
-
-    async fn finish(&mut self, reason: &str) -> Result<Call, Failure> {
-        let active = self.active.as_mut().ok_or(Failure::NotFound)?;
-        active.call.ended_at = Some(now());
-        active.call.reason = Some(reason.into());
-        self.transition(Action::End, "ended").await
     }
 
     async fn transition(&mut self, action: Action, kind: &str) -> Result<Call, Failure> {
