@@ -300,6 +300,18 @@ async fn an_unanswered_call_stops_ringing() {
     }
 }
 
+#[tokio::test]
+async fn an_answered_call_waits_for_its_audio_without_the_ringing_limit() {
+    let mut home = Home::with(|config| config.timers.ringing_seconds = 1).await;
+    let id = home.offer(LINE, NUMBER);
+    home.next("ringing").await;
+    home.gateway.update(id, "answered");
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(home.gateway.live(id), "the answered call ended");
+    home.gateway.update(id, "connected");
+    assert_eq!(home.next("connected").await.id, id);
+}
+
 use phone_server::model::Command;
 
 #[tokio::test]

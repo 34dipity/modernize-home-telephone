@@ -547,6 +547,11 @@ impl Actor {
         {
             return Ok(());
         }
+        if matches!(changed.state, CallState::Answered | CallState::Connected)
+            && let Some(active) = &mut self.active
+        {
+            active.answer_by = None;
+        }
         match changed.state {
             CallState::Connected if self.allowed(Action::Connect).is_ok() => self.connect().await,
             CallState::Ended | CallState::Interrupted => {
