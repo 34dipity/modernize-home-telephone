@@ -597,10 +597,23 @@ impl Actor {
         }
         self.open(true);
         let mut offered = Ok(());
-        for call in calls.into_iter().filter(waits) {
-            offered = offered.and(self.offer(call).await);
+        for call in calls.into_iter().filter(|call| !ended(call)) {
+            offered = offered.and(self.take_up(call).await);
         }
         offered
+    }
+
+    /// Offers a waiting call, and repeats a hangup that the gateway refused before a restart.
+    async fn take_up(&mut self, call: CallSnapshot) -> Result<(), Failure> {
+        if waits(&call) {
+            return self.offer(call).await;
+        }
+        let id = parse(call.id.as_str())?;
+        let saved = self.store.get(id).await?;
+        if saved.is_some_and(|saved| saved.phase == Phase::Ended) {
+            self.reject(id).await?;
+        }
+        Ok(())
     }
 
     /// Continues the call of an earlier run, or closes it when the gateway no longer has it.

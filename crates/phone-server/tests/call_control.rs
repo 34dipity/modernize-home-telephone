@@ -1017,6 +1017,19 @@ async fn a_restarted_server_keeps_the_conversation() {
 }
 
 #[tokio::test]
+async fn a_restarted_server_repeats_the_hangup_that_the_gateway_refused() {
+    let mut home = Home::start().await;
+    let id = home.connected(LINE).await;
+    home.gateway
+        .refuse(Method::DELETE, "call", StatusCode::SERVICE_UNAVAILABLE);
+    let refused = home.control.command(id, Command::Hangup).await;
+    assert!(refused.is_err(), "{refused:?}");
+    let home = home.restart(|_| {}).await;
+    home.gateway.accept();
+    assert!(ends(&home.gateway, id).await);
+}
+
+#[tokio::test]
 async fn a_restarted_server_ends_the_hold_that_the_gateway_ended() {
     let mut home = Home::start().await;
     let id = home.connected(LINE).await;
