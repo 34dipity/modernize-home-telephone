@@ -175,6 +175,7 @@ test("a caller who gives up stops the ringing and leaves a call without a record
 	).toHaveCount(0);
 	const ended = (await calls(request)).find((call) => call.id === id);
 	expect(ended?.phase).toBe("ended");
+	expect(ended?.reason).toBe("remote_hangup");
 	expect(ended?.recording.status).toBe("none");
 	await page
 		.getByRole("button", { name: "ブラウザー通話を無効にする", exact: true })
@@ -199,6 +200,8 @@ test("a caller who leaves an answered call ends it and completes the recording",
 		timeout: CALLER_LEAVES_MS,
 	});
 	await completed(request, id);
+	const ended = (await calls(request)).find((call) => call.id === id);
+	expect(ended?.reason).toBe("remote_hangup");
 	await page
 		.getByRole("button", { name: "ブラウザー通話を無効にする", exact: true })
 		.click();

@@ -32,6 +32,17 @@ fn a_lab_call_needs_a_number_that_a_telephone_line_can_report() {
 }
 
 #[test]
+fn a_caller_without_time_still_leaves() {
+    // SIPp waits without a limit for a timeout of zero.
+    let hurried = LabCall::new("1", Duration::ZERO, Duration::ZERO).unwrap();
+    let scenario = hurried.scenario("line-password");
+    assert!(!scenario.contains("timeout=\"0\""));
+    for step in ["abandon", "leave"] {
+        assert!(scenario.contains(&format!("timeout=\"1\" ontimeout=\"{step}\"")));
+    }
+}
+
+#[test]
 fn two_lab_calls_never_share_a_dialog() {
     let identity = |scenario: &str| {
         let (_, tail) = scenario.split_once(">;tag=").unwrap();
@@ -95,6 +106,17 @@ fn a_caller_who_gives_up_cancels_the_ringing_invitation() {
         .split_once("<recv response=\"200\"/>\n<recv response=\"487\"/>\n")
         .unwrap();
     assert!(ended.contains("\nACK sip:home@"));
+}
+
+#[test]
+fn a_late_ringing_response_never_extends_the_patience() {
+    let scenario = call("0312345678").unwrap().scenario("line-password");
+    // SIPp starts another timeout whenever a response advances the scenario.
+    for status in [100, 180] {
+        let step =
+            format!("<recv response=\"{status}\" optional=\"true\" advance_state=\"false\" ");
+        assert!(scenario.contains(&step), "{status}");
+    }
 }
 
 #[test]

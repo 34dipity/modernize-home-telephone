@@ -1,11 +1,13 @@
 mod authentication;
 mod caller;
+mod line;
 mod network;
 pub use authentication::{
     HANDSET_RINGING, check_channel, check_connected, held_settings, run as authenticate_gateway,
     scenario, shipped_settings,
 };
 pub use caller::LabCall;
+pub use line::{LabLine, abandoned_call, lab_call};
 
 const IMAGE_ID_LENGTH: usize = 71;
 const IMAGE_ID_PREFIX_LENGTH: usize = 7;
@@ -228,17 +230,20 @@ impl Telephone {
         ensure!(output.status.success(), "SIPp container inspection failed");
         Ok(serde_json::from_slice(&output.stdout)?)
     }
-    fn finish(&self, directory: &Path, limit: Duration) -> anyhow::Result<()> {
+    /// Waits for the end of the telephone, and reports its last state.
+    fn stopped_within(&self, limit: Duration) -> anyhow::Result<Option<serde_json::Value>> {
         let deadline = Instant::now() + limit;
-        let mut completed = None;
-        while completed.is_none() && Instant::now() < deadline {
+        while Instant::now() < deadline {
             let state = self.state()?;
             if state["Running"] == false {
-                completed = Some(state);
-            } else {
-                std::thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
+                return Ok(Some(state));
             }
+            std::thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
         }
+        Ok(None)
+    }
+    fn finish(&self, directory: &Path, limit: Duration) -> anyhow::Result<()> {
+        let completed = self.stopped_within(limit)?;
         let output = Command::new("docker").args(["logs", &self.name]).output()?;
         let mut bytes = output.stdout;
         bytes.extend_from_slice(&output.stderr);
@@ -417,8 +422,14 @@ impl CallerLine {
             current: None,
         }
     }
-    /// Starts a call after the previous caller left the line.
+    /// Starts a call after the previous caller left the line, and never cuts that caller off.
     pub fn dial(&mut self, call: &LabCall) -> anyhow::Result<()> {
+        if let Some((telephone, _)) = &self.current {
+            ensure!(
+                telephone.stopped_within(COMPLETION)?.is_some(),
+                "another caller is still on the line"
+            );
+        }
         self.finish()?;
         self.calls += 1;
         let directory = self.directory.join(format!("call-{}", self.calls));
