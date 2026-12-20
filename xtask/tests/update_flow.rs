@@ -27,6 +27,9 @@ impl Port for Runtime {
     fn backup(&mut self) -> anyhow::Result<()> {
         self.effect("backup")
     }
+    fn quiet(&mut self) -> anyhow::Result<()> {
+        self.effect("quiet")
+    }
     fn stop(&mut self) -> anyhow::Result<()> {
         self.effect("stop")
     }
@@ -88,6 +91,7 @@ fn successful_replacement_commits_only_after_health_and_resumes_after_commit() {
         [
             "quiesce",
             "backup",
+            "quiet",
             "stop",
             "candidate",
             "health",
@@ -127,6 +131,13 @@ fn busy_or_failed_backup_does_not_stop_service_and_committed_calls_are_never_rol
     };
     assert!(update_flow::replace(&mut backup).is_err());
     assert_eq!(backup.trace, ["quiesce", "backup", "resume"]);
+    let mut call = Runtime {
+        fail: Some("quiet"),
+        ..Runtime::default()
+    };
+    let error = update_flow::replace(&mut call).unwrap_err();
+    assert!(format!("{error:#}").contains("a call started during the backup"));
+    assert_eq!(call.trace, ["quiesce", "backup", "quiet", "resume"]);
     let mut resume = Runtime {
         fail: Some("resume"),
         ..Runtime::default()

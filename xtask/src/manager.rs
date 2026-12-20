@@ -823,6 +823,9 @@ impl crate::update_flow::Port for Replacement {
             },
         )
     }
+    fn quiet(&mut self) -> anyhow::Result<()> {
+        self.installation.maintenance(true)
+    }
     fn stop(&mut self) -> anyhow::Result<()> {
         self.installation.stop_containers()
     }
