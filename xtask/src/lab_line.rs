@@ -1,0 +1,97 @@
+use crate::sip_fixture::LabCall;
+use anyhow::{Context, ensure};
+use std::{
+    io::{Read as _, Write as _},
+    net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
+    time::Duration,
+};
+
+const MAX_REQUEST_BYTES: u64 = 4096;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+const STOP: &str = "POST /stop HTTP/1.1\r\n\r\n";
+
+/// Places lab calls for a test that runs in a container and can't start another one.
+pub struct LabLine {
+    listener: TcpListener,
+}
+
+enum Request {
+    Call(LabCall),
+    Stop,
+}
+
+fn read(stream: &TcpStream) -> anyhow::Result<Request> {
+    stream.set_read_timeout(Some(REQUEST_TIMEOUT))?;
+    let mut bytes = vec![];
+    let mut stream = stream.take(MAX_REQUEST_BYTES);
+    while !bytes.ends_with(b"\r\n\r\n") {
+        let mut byte = [0];
+        stream.read_exact(&mut byte)?;
+        bytes.extend(byte);
+    }
+    let mut headers = [httparse::EMPTY_HEADER; 64];
+    let mut request = httparse::Request::new(&mut headers);
+    request.parse(&bytes)?;
+    ensure!(request.method == Some("POST"), "a lab request uses POST");
+    let path = request.path.context("missing request path")?;
+    if path == "/stop" {
+        return Ok(Request::Stop);
+    }
+    let parts: Vec<_> = path.split('/').collect();
+    let ["", "calls", number, patience, talk] = parts[..] else {
+        anyhow::bail!("expected /calls/NUMBER/PATIENCE_MS/TALK_MS");
+    };
+    let [patience, talk] = [patience, talk].map(|value| value.parse().map(Duration::from_millis));
+    Ok(Request::Call(LabCall::new(number, patience?, talk?)?))
+}
+
+fn respond(mut stream: &TcpStream, status: &str) -> std::io::Result<()> {
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    )
+}
+
+impl LabLine {
+    pub fn bind() -> anyhow::Result<Self> {
+        Ok(Self {
+            listener: TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?,
+        })
+    }
+
+    pub fn address(&self) -> SocketAddr {
+        // A bound listener always has an address, and the fallback reaches no service.
+        self.listener
+            .local_addr()
+            .unwrap_or_else(|_| SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
+    }
+
+    /// Dials each requested call until `stop` ends the service.
+    pub fn serve(&self, mut dial: impl FnMut(LabCall) -> anyhow::Result<()>) -> anyhow::Result<()> {
+        loop {
+            let (stream, _) = self.listener.accept()?;
+            let status = match read(&stream) {
+                Ok(Request::Stop) => return Ok(()),
+                Ok(Request::Call(call)) => match dial(call) {
+                    Ok(()) => "202 Accepted",
+                    Err(error) => {
+                        eprintln!("lab call refused: {error:#}");
+                        "409 Conflict"
+                    }
+                },
+                Err(error) => {
+                    eprintln!("lab request refused: {error:#}");
+                    "400 Bad Request"
+                }
+            };
+            if let Err(error) = respond(&stream, status) {
+                eprintln!("lab response failed: {error}");
+            }
+        }
+    }
+
+    pub fn stop(&self) -> anyhow::Result<()> {
+        TcpStream::connect(self.listener.local_addr()?)?.write_all(STOP.as_bytes())?;
+        Ok(())
+    }
+}

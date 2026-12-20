@@ -17,6 +17,7 @@ pub mod console;
 pub mod container;
 pub mod diagnosis;
 pub mod fault_catalog;
+pub mod lab_line;
 pub mod manager;
 pub mod operations;
 pub mod package;
