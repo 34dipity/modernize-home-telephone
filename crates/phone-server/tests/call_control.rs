@@ -654,3 +654,19 @@ async fn a_restarted_server_limits_the_ringing_from_the_start_of_the_call() {
     let next = home.offer(LINE, NUMBER);
     assert_eq!(home.next("ringing").await.id, next);
 }
+
+#[tokio::test]
+async fn a_restarted_server_limits_the_recording_from_the_start_of_the_call() {
+    let mut home = Home::with(|config| recorded(config, 2)).await;
+    let id = home.connected(LINE).await;
+    home.control.shutdown().await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let restarted = std::time::Instant::now();
+    let home = home.restart(|config| recorded(config, 2)).await;
+    let stop = json!({"operation": "stop_recording", "name": format!("hp-{id}")});
+    home.until("the recording passes its limit", |home| {
+        home.gateway.media(id).contains(&stop)
+    })
+    .await;
+    assert!(restarted.elapsed() < Duration::from_millis(1500));
+}

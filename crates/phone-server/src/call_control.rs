@@ -155,6 +155,11 @@ impl Active {
         let until = |limit: Duration| Instant::now() + limit.saturating_sub(started);
         Self {
             answer_by: (call.phase == Phase::Ringing).then(|| until(patience)),
+            record_until: config
+                .recording
+                .as_ref()
+                .filter(|_| call.recording == Recording::Pending)
+                .map(|recording| until(recording.limit())),
             ..Self::offered(call)
         }
     }
