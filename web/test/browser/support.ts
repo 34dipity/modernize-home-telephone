@@ -1,4 +1,4 @@
-import { type APIRequestContext, expect } from "@playwright/test";
+import { type APIRequestContext, expect, type Page } from "@playwright/test";
 import { z } from "zod";
 import {
 	type Call,
@@ -79,4 +79,36 @@ export async function completed(
 			{ timeout: RECORDING_COMPLETION_MS },
 		)
 		.toBe(true);
+}
+
+export async function recordedCall(
+	page: Page,
+	request: APIRequestContext,
+): Promise<string> {
+	await page.goto("/");
+	await page
+		.getByRole("button", { name: "ブラウザー通話を有効にする", exact: true })
+		.click();
+	await expect(
+		page.getByText("ブラウザーで応答できます。", { exact: true }),
+	).toBeVisible();
+	const id = await incoming(request, "human");
+	await page.getByRole("button", { name: "応答する", exact: true }).click();
+	await expect(page.locator(".active-call")).toContainText("通話中");
+	await expect
+		.poll(
+			async (): Promise<number> =>
+				page
+					.getByLabel("通話音声", { exact: true })
+					.evaluate((audio): number =>
+						audio instanceof HTMLAudioElement ? audio.currentTime : 0,
+					),
+		)
+		.toBeGreaterThan(1);
+	await command(request, id, "hangup");
+	await completed(request, id);
+	await page
+		.getByRole("button", { name: "ブラウザー通話を無効にする", exact: true })
+		.click();
+	return id;
 }
