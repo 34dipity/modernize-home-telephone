@@ -167,21 +167,24 @@ impl Line {
     }
 }
 
-struct Answerer {
+struct Telephone {
     name: String,
     line: &'static Line,
+    check: fn(&str) -> anyhow::Result<()>,
 }
-impl Answerer {
+impl Telephone {
     fn start(
         directory: &Path,
         line: &'static Line,
         role: &[&str],
         limit: &str,
+        check: fn(&str) -> anyhow::Result<()>,
     ) -> anyhow::Result<Self> {
         crate::operations::private_directory(directory)?;
         let fixture = Self {
             name: format!("homephone-sip-{}", uuid::Uuid::new_v4()),
             line,
+            check,
         };
         line.run(
             directory,
@@ -189,6 +192,16 @@ impl Answerer {
             role,
             limit,
         )?;
+        Ok(fixture)
+    }
+    /// Starts a telephone that waits for a call, and returns after it listens.
+    fn answer(
+        directory: &Path,
+        line: &'static Line,
+        role: &[&str],
+        limit: &str,
+    ) -> anyhow::Result<Self> {
+        let fixture = Self::start(directory, line, role, limit, check_report)?;
         for _ in 0..READINESS_ATTEMPTS {
             let state = fixture.state()?;
             ensure!(state["Running"] == true, "SIPp exited before readiness");
@@ -232,12 +245,12 @@ impl Answerer {
             state["ExitCode"] == 0 && state["OOMKilled"] == false,
             "SIPp failed or did not complete"
         );
-        check_report(&std::fs::read_to_string(
+        (self.check)(&std::fs::read_to_string(
             directory.join(format!("{}.csv", self.line.report)),
         )?)
     }
 }
-impl Drop for Answerer {
+impl Drop for Telephone {
     fn drop(&mut self) {
         if let Err(error) = crate::operations::run("docker", &["rm", "--force", &self.name]) {
             eprintln!("SIPp fixture cleanup failed: {error:#}");
@@ -245,10 +258,10 @@ impl Drop for Answerer {
     }
 }
 
-pub struct Carrier(Answerer);
+pub struct Carrier(Telephone);
 impl Carrier {
     pub fn start(directory: &Path) -> anyhow::Result<Self> {
-        Answerer::start(directory, &CARRIER_LINE, &["-sn", "uas"], "120s").map(Self)
+        Telephone::answer(directory, &CARRIER_LINE, &["-sn", "uas"], "120s").map(Self)
     }
     pub fn finish(&self, directory: &Path) -> anyhow::Result<()> {
         self.0.finish(directory)
@@ -256,7 +269,7 @@ impl Carrier {
 }
 
 /// The lab handset, which answers one call and waits for the gateway to end it.
-pub struct Handset(Answerer);
+pub struct Handset(Telephone);
 impl Handset {
     pub fn register(directory: &Path, password: &str) -> anyhow::Result<Self> {
         crate::operations::private_directory(directory)?;
@@ -294,7 +307,7 @@ impl Handset {
         check_client_report(&std::fs::read_to_string(
             directory.join("handset-registration.csv"),
         )?)?;
-        Answerer::start(
+        Telephone::answer(
             directory,
             &HANDSET_LINE,
             &["-sf", "/artifacts/handset.xml"],
