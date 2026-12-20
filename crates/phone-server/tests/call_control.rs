@@ -355,3 +355,28 @@ async fn commands_need_a_live_call_in_a_suitable_phase() {
     assert!(matches!(repeated, Err(Failure::NotFound)), "{repeated:?}");
     assert!(home.gateway.media(id).is_empty());
 }
+
+use phone_server::{config::CallRecording, model::Recording};
+
+fn recorded(config: &mut Config, max_seconds: u32) {
+    let spool = config.data_dir.join("spool");
+    std::fs::create_dir_all(&spool).unwrap();
+    config.recording = Some(CallRecording {
+        enabled: true,
+        max_seconds,
+        gateway_spool_dir: spool,
+        nas: None,
+    });
+}
+
+#[tokio::test]
+async fn a_conversation_is_recorded_after_both_people_can_talk() {
+    let mut home = Home::with(|config| recorded(config, 60)).await;
+    let id = home.offer(LINE, NUMBER);
+    home.next("ringing").await;
+    assert!(home.gateway.media(id).is_empty());
+    home.gateway.update(id, "connected");
+    assert_eq!(home.next("connected").await.recording, Recording::Pending);
+    let record = json!({"operation": "record", "name": format!("hp-{id}")});
+    assert_eq!(home.gateway.media(id), [record]);
+}

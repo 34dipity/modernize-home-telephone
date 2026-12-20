@@ -9,7 +9,7 @@ use crate::{
     config::{Config, valid_number},
     controller::{Failure, now},
     directory::caller_label,
-    model::{Call, Command, Event, Phase},
+    model::{Call, Command, Event, Phase, Recording},
     store::Store,
 };
 use phone_core::{
@@ -17,7 +17,10 @@ use phone_core::{
     home::{BROWSER, EVERY_PHONE, HANDSET},
     plugins::route_with_optional_reception,
 };
-use rusterisk_client::{CallEvent, CallSide, CallSnapshot, CallState, MediaRequest, api::SoundId};
+use rusterisk_client::{
+    CallEvent, CallSide, CallSnapshot, CallState, MediaRequest,
+    api::{ChannelId, SoundId},
+};
 use std::{sync::Arc, time::Duration};
 use tokio::{
     sync::{broadcast, mpsc, oneshot, watch},
@@ -284,10 +287,7 @@ impl Actor {
             return Ok(());
         }
         match changed.state {
-            CallState::Connected => {
-                self.transition(Action::Connect, "connected").await?;
-                Ok(())
-            }
+            CallState::Connected => self.connect().await,
             CallState::Ended | CallState::Interrupted => {
                 self.finish("remote_hangup").await?;
                 self.active = None;
@@ -299,6 +299,31 @@ impl Actor {
             | CallState::Ringing
             | CallState::Answered => Ok(()),
         }
+    }
+
+    async fn connect(&mut self) -> Result<(), Failure> {
+        self.allowed(Action::Connect)?;
+        if self
+            .config
+            .recording
+            .as_ref()
+            .is_some_and(|recording| recording.enabled)
+        {
+            let active = self.active.as_mut().ok_or(Failure::NotFound)?;
+            let id = active.call.id;
+            self.gateway
+                .media(
+                    id,
+                    &MediaRequest::Record {
+                        name: recording_name(id)?,
+                    },
+                )
+                .await?;
+            active.call.recording = Recording::Pending;
+        }
+        self.transition(Action::Connect, "connected")
+            .await
+            .map(drop)
     }
 
     /// Ends the call in the gateway after its end entered the history.
@@ -335,6 +360,10 @@ impl Actor {
 
 fn identity(call: &CallSnapshot) -> Result<Uuid, Failure> {
     Uuid::parse_str(call.id.as_str()).map_err(|_| Failure::InvalidInput)
+}
+
+fn recording_name(id: Uuid) -> Result<ChannelId, Failure> {
+    ChannelId::try_from(format!("hp-{id}")).map_err(|_| Failure::InvalidInput)
 }
 
 fn valid_tones(digits: &str) -> bool {
