@@ -118,7 +118,7 @@ The catalog's completeness check applies to its declared Rust test inventory.
 
 Admission tests make the call history refuse a new row and observe that the gateway keeps the call and rings the handset.
 Readiness tests keep the gateway's requests responsive while its event stream fails.
-The [snapshot of the call API](https://github.com/P4suta/Rusterisk/blob/main/docs/call-api.md) supplies the calls that the server adopts after a reconnection.
+The [snapshot of the call API](https://github.com/P4suta/Rusterisk/blob/main/docs/call-api.md) lists the calls after a reconnection, and the server continues the call that its history already has.
 
 Provider-response tests inject authentication, rate-limit, server, schema, fixed-length overflow, and streamed overflow faults.
 A causal barrier stalls one transcription request while another call's recording must become durable through the independent capture worker.
@@ -347,13 +347,10 @@ Actual firmware compatibility and analog operation require separate observations
 
 ## Follow ownership across failures
 
-An external channel can exist before the database accepts its call row.
-The admission regression injects rejection at that exact commit boundary instead of failing a later operation with a valid row already present.
-The controller records the resource before publishing the incoming call and retains a cleanup route that doesn't depend on retrieving the rejected row.
-An initial admission failure closes the original channel and disables readiness until reconciliation succeeds.
-An offered call also has a five-second deadline, preventing a call with unfinished admission from owning the line indefinitely.
-The deadline proof covers every phase and integer boundary.
-The adapter test supplies the database failure and observes the channel deletion.
+The gateway can carry a call before the history accepts its row.
+The admission test makes the history refuse that exact row and observes that the gateway keeps the call.
+The gateway then rings the handset after its own deadline, and the next call enters the history.
+The server counts each call of the gateway, with or without a row, and refuses maintenance until the last one ends.
 
 Logical call completion and physical resource release have different lifetimes.
 A failed gateway hangup can leave an external channel present after the history row says that the call ended.
