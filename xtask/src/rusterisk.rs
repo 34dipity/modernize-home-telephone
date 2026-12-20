@@ -139,6 +139,21 @@ pub fn render(config: &Configuration<'_>) -> anyhow::Result<BTreeMap<String, Str
     ]))
 }
 
+/// Rejects a phone listener in the call settings whose address phones can't use.
+pub fn check_call_listener(settings: &str, lab: bool) -> anyhow::Result<()> {
+    let settings: toml::Value = toml::from_str(settings)?;
+    let sip = settings
+        .get("sip")
+        .and_then(toml::Value::as_str)
+        .unwrap_or_default();
+    ensure!(
+        sip.parse::<SocketAddr>()
+            .is_ok_and(|listener| phones_reach(listener.ip(), lab)),
+        "phones can't use sip=\"{sip}\" in config/gateway/rusterisk.toml; name the gateway's own address"
+    );
+    Ok(())
+}
+
 /// Rejects an installed phone listener whose address phones can't use.
 pub fn check_phone_listener(sip: &str, lab: bool) -> anyhow::Result<()> {
     let mut sections: Vec<BTreeMap<&str, &str>> = Vec::new();

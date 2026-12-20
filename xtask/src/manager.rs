@@ -1064,7 +1064,7 @@ pub fn doctor(directory: &Path) -> anyhow::Result<()> {
     ])
 }
 fn phone_listener(installation: &Installation) -> anyhow::Result<()> {
-    if installation.release.schema != RUSTERISK_RELEASE_SCHEMA {
+    if installation.release.schema == 1 {
         return Ok(());
     }
     let read = |name| {
@@ -1074,7 +1074,11 @@ fn phone_listener(installation: &Installation) -> anyhow::Result<()> {
     let config: toml::Value = toml::from_str(&read("config/homephone.toml")?)?;
     // The app runs as a lab when the configuration names no mode.
     let lab = config.get("mode").is_none() || crate::rusterisk::is_lab(&config)?;
-    crate::rusterisk::check_phone_listener(&read("config/rusterisk/pjsip.conf")?, lab)
+    if installation.release.schema == RUSTERISK_RELEASE_SCHEMA {
+        crate::rusterisk::check_phone_listener(&read("config/rusterisk/pjsip.conf")?, lab)
+    } else {
+        crate::rusterisk::check_call_listener(&read("config/gateway/rusterisk.toml")?, lab)
+    }
 }
 fn containers_present(installation: &Installation) -> anyhow::Result<()> {
     let (app, gateway) = installation.names();
