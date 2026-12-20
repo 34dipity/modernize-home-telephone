@@ -261,3 +261,18 @@ async fn a_hangup_from_the_console_ends_the_call_everywhere() {
     assert!(!home.gateway.live(id));
     assert_eq!(home.stored(id).await, Some(ended));
 }
+
+#[tokio::test]
+async fn a_second_call_ends_while_the_line_is_busy() {
+    let mut home = Home::start().await;
+    let first = home.connected(LINE).await;
+    let second = home.offer(HANDSET, NUMBER);
+    home.until("the second call stays", |home| !home.gateway.live(second))
+        .await;
+    assert!(home.gateway.choices(second).is_empty());
+    assert_eq!(home.stored(second).await, None);
+    assert!(home.gateway.live(first));
+    home.control.command(first, Command::Hangup).await.unwrap();
+    let third = home.offer(LINE, NUMBER);
+    assert_eq!(home.next("ringing").await.id, third);
+}

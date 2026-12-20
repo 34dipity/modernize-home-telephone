@@ -187,6 +187,9 @@ impl Actor {
 
     async fn offer(&mut self, offered: CallSnapshot) -> Result<(), Failure> {
         let id = identity(&offered)?;
+        if self.active.is_some() {
+            return self.gateway.end(id).await;
+        }
         if [HANDSET, BROWSER].contains(&offered.from.as_str()) {
             let call = Call {
                 id,
