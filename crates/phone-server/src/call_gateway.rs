@@ -1,7 +1,7 @@
 use crate::{config::Gateway as GatewayConfig, controller::Failure};
 use phone_core::home::RECORDINGS_ACCOUNT;
 use reqwest::{
-    Method,
+    Method, StatusCode,
     header::{ETAG, IF_MATCH},
 };
 use rusterisk_client::{
@@ -63,17 +63,14 @@ impl CallGateway {
 
     /// Removes a recording from the gateway after the home stored it.
     pub async fn release_recording(&self, name: &str) -> Result<(), Failure> {
-        let stored = self.archive(Method::HEAD, name)?.send().await;
-        let stored = stored
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(|error| refused("release", &error))?;
+        let Some(stored) = present(self.archive(Method::HEAD, name)?).await? else {
+            return Ok(());
+        };
         let generation = stored.headers().get(ETAG).ok_or(Failure::Unavailable)?;
         let release = self.archive(Method::DELETE, name)?;
-        let released = release.header(IF_MATCH, generation).send().await;
-        released
-            .and_then(reqwest::Response::error_for_status)
+        present(release.header(IF_MATCH, generation))
+            .await
             .map(drop)
-            .map_err(|error| refused("release", &error))
     }
 
     fn archive(&self, method: Method, name: &str) -> Result<reqwest::RequestBuilder, Failure> {
@@ -100,6 +97,17 @@ fn identity(id: Uuid) -> Result<CallId, Failure> {
 fn unavailable(operation: &str, error: &Error) -> Failure {
     tracing::warn!(operation, code = "gateway_refused", %error);
     Failure::Unavailable
+}
+
+/// Asks for a recording that can already have left the gateway.
+async fn present(request: reqwest::RequestBuilder) -> Result<Option<reqwest::Response>, Failure> {
+    let response = request.send().await;
+    let response = response.map_err(|error| refused("release", &error))?;
+    if response.status() == StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    let response = response.error_for_status().map(Some);
+    response.map_err(|error| refused("release", &error))
 }
 
 fn refused(operation: &str, error: &reqwest::Error) -> Failure {

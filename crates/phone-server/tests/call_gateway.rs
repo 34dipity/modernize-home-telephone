@@ -72,3 +72,10 @@ async fn the_gateway_releases_the_recording_that_it_reports() {
         assert!(!release(refusal, Status::NO_CONTENT).await, "{refusal}");
     }
 }
+
+#[tokio::test]
+async fn a_recording_that_left_the_gateway_needs_no_release() {
+    use StatusCode as Status;
+    assert!(release(Status::NOT_FOUND, Status::CONFLICT).await);
+    assert!(release(Status::OK, Status::NOT_FOUND).await);
+}
