@@ -225,18 +225,14 @@ fn main() -> anyhow::Result<()> {
             server,
             output,
         } => {
-            let contents = std::fs::read_to_string(directory.join("config/secrets.env"))?;
-            let password = contents
-                .lines()
-                .find_map(|line| line.strip_prefix("HOMEPHONE_GATEWAY_PASSWORD="))
-                .ok_or_else(|| anyhow::anyhow!("missing gateway secret"))?;
+            let password = xtask::sip_fixture::gateway_password(&directory)?;
             xtask::operations::private_file(
                 &output,
                 xtask::provisioning::render(&xtask::provisioning::Input {
                     firmware: &firmware,
                     mac: &mac,
                     server,
-                    password,
+                    password: &password,
                 })?
                 .as_bytes(),
             )

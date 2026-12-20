@@ -258,6 +258,15 @@ impl Drop for Telephone {
     }
 }
 
+/// Reads the password that the telephone line and the handset share.
+pub fn gateway_password(installation: &Path) -> anyhow::Result<String> {
+    std::fs::read_to_string(installation.join("config/secrets.env"))?
+        .lines()
+        .find_map(|line| line.strip_prefix("HOMEPHONE_GATEWAY_PASSWORD="))
+        .map(str::to_owned)
+        .context("missing gateway secret")
+}
+
 pub struct Carrier(Telephone);
 impl Carrier {
     pub fn start(directory: &Path) -> anyhow::Result<Self> {
