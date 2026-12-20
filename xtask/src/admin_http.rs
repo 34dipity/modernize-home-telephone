@@ -17,7 +17,6 @@ pub enum Operation {
     Ready,
     Status,
     Calls,
-    LabIncoming,
     Hangup(uuid::Uuid),
 }
 pub struct Response {
@@ -63,11 +62,6 @@ impl Client {
                     Some(serde_json::json!({"action":"hangup"})),
                 )
             }
-            Operation::LabIncoming => (
-                "POST",
-                "/api/lab/incoming",
-                Some(serde_json::json!({"scenario":"human"})),
-            ),
         };
         let body = body.map(|body| body.to_string()).unwrap_or_default();
         let mut socket = std::net::TcpStream::connect_timeout(

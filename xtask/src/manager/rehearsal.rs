@@ -1,8 +1,9 @@
 const HTTP_OK: u16 = 200;
-const HTTP_ACCEPTED: u16 = 202;
 const CALL_COMPLETION_ATTEMPTS: usize = 120;
 const CALL_POLL_INTERVAL_MS: u64 = 100;
 const SAMPLE_LENGTH: std::time::Duration = std::time::Duration::from_secs(1);
+const SAMPLE_CALLER: &str = "0312345678";
+const SAMPLE_ANSWER: std::time::Duration = std::time::Duration::from_secs(30);
 
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -107,10 +108,13 @@ fn sample(installation: &Installation, directory: &Path) -> anyhow::Result<uuid:
         .collect();
     let password = crate::sip_fixture::gateway_password(&installation.directory)?;
     let handset = crate::sip_fixture::Handset::answering(directory, &password)?;
-    ensure!(
-        installation.client.request(Operation::LabIncoming)?.status == HTTP_ACCEPTED,
-        "lab carrier refused the sample call"
-    );
+    let mut caller =
+        crate::sip_fixture::CallerLine::new(&directory.join("caller"), password.clone());
+    caller.dial(&crate::sip_fixture::LabCall::new(
+        SAMPLE_CALLER,
+        SAMPLE_ANSWER,
+        SAMPLE_LENGTH * 10,
+    )?)?;
     let id = new_call(installation, &known, |call| call["phase"] == "connected")?;
     std::thread::sleep(SAMPLE_LENGTH);
     ensure!(
@@ -123,6 +127,7 @@ fn sample(installation: &Installation, directory: &Path) -> anyhow::Result<uuid:
             && call["recording"]["status"] == "available"
     })?;
     handset.finish(directory)?;
+    caller.finish()?;
     Ok(id)
 }
 fn retire_synthetic_release(running: &Release) -> anyhow::Result<()> {
