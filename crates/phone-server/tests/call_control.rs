@@ -519,3 +519,27 @@ async fn a_call_that_ended_without_the_stream_ends_after_the_reconnection() {
     let next = home.offer(LINE, NUMBER);
     assert_eq!(home.next("ringing").await.id, next);
 }
+
+#[tokio::test]
+async fn a_lost_stream_never_hides_a_refused_hangup() {
+    let mut home = Home::start().await;
+    let id = home.connected(LINE).await;
+    home.gateway
+        .refuse(Method::DELETE, "call", StatusCode::SERVICE_UNAVAILABLE);
+    let refused = home.control.command(id, Command::Hangup).await;
+    assert!(refused.is_err(), "{refused:?}");
+    home.gateway.forget(id);
+    home.gateway.disconnect();
+    home.until("the server stays ready", |home| !home.control.ready())
+        .await;
+    home.control.wait_ready().await.unwrap();
+    home.gateway.accept();
+    let freed = async {
+        while home.control.deletable(id).await.is_err() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(PATIENCE, freed).await.unwrap();
+    let next = home.offer(LINE, NUMBER);
+    assert_eq!(home.next("ringing").await.id, next);
+}

@@ -307,7 +307,11 @@ impl Actor {
 
     /// Compares the line with the calls that the gateway still has.
     async fn reconcile(&mut self, calls: &[CallSnapshot]) -> Result<(), Failure> {
-        if let Some(active) = self.active.as_ref().filter(|active| !active.unsaved) {
+        if let Some(active) = self
+            .active
+            .as_ref()
+            .filter(|active| active.call.phase != Phase::Ended)
+        {
             let id = active.call.id.to_string();
             if calls.iter().all(|call| call.id.as_str() != id) {
                 self.end("gateway_disconnected").await?;
