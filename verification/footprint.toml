@@ -2,7 +2,7 @@ settle_seconds = 15
 window_seconds = 30
 
 [images]
-app = 328000000
+app = 312000000
 gateway = 183000000
 
 [started.app]
