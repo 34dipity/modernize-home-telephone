@@ -23,7 +23,7 @@ Keep transcripts and summaries, which read the saved recording after a call.
 ## Alternatives
 
 An audio stream in Rusterisk could keep the reception.
-That design adds a second media path to the gateway for a feature that no installation uses.
+That design adds a second media path to the gateway for a feature that the home installation keeps off.
 
 ## Consequences
 
