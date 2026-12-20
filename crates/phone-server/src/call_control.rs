@@ -82,12 +82,45 @@ enum Service {
     Closing,
 }
 
+/// The event streams and the service at one moment.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Readiness {
+    /// The stream whose calls the server knows.
+    known: Option<u64>,
+    ended_streams: u64,
+    open: bool,
+}
+
+impl Readiness {
+    /// The list of a stream that already ended proves nothing.
+    fn initialized(self) -> bool {
+        self.known == Some(self.ended_streams)
+    }
+
+    fn ready(self) -> bool {
+        self.open && self.initialized()
+    }
+}
+
+#[derive(Clone)]
+struct Announcer {
+    readiness: watch::Sender<Readiness>,
+    store: Store,
+}
+
+impl Announcer {
+    /// Pauses or resumes the recording jobs before anybody sees the new readiness.
+    fn change(&self, edit: impl FnOnce(&mut Readiness)) {
+        self.readiness.send_modify(|readiness| {
+            edit(readiness);
+            self.store.pause_background(!readiness.ready());
+        });
+    }
+}
+
 struct Interface {
     sender: mpsc::Sender<Request>,
-    ready: watch::Receiver<bool>,
-    /// The stream whose calls the server knows.
-    known: watch::Receiver<Option<u64>>,
-    ended_streams: watch::Receiver<u64>,
+    readiness: watch::Receiver<Readiness>,
     stop: CancellationToken,
     stopped: CancellationToken,
 }
@@ -126,9 +159,10 @@ impl Control {
     pub fn start_with(config: Config, gateway: CallGateway, store: Store, start: Start) -> Self {
         store.pause_background(true);
         let (sender, receiver) = mpsc::channel(REQUEST_CAPACITY);
-        let (ready, readiness) = watch::channel(false);
-        let (known, knowledge) = watch::channel(None);
-        let (ended, ended_streams) = watch::channel(0);
+        let announcer = Announcer {
+            readiness: watch::Sender::default(),
+            store: store.clone(),
+        };
         let stop = CancellationToken::new();
         let stopped = CancellationToken::new();
         let control = Self {
@@ -136,9 +170,7 @@ impl Control {
             store,
             inner: Arc::new(Interface {
                 sender: sender.clone(),
-                ready: readiness,
-                known: knowledge,
-                ended_streams: ended_streams.clone(),
+                readiness: announcer.readiness.subscribe(),
                 stop: stop.clone(),
                 stopped: stopped.clone(),
             }),
@@ -148,9 +180,7 @@ impl Control {
             config,
             gateway: gateway.clone(),
             store: control.store.clone(),
-            ready,
-            known,
-            ended_streams,
+            announcer: announcer.clone(),
             stream: 0,
             service: if start.maintenance {
                 Service::Maintenance
@@ -169,12 +199,12 @@ impl Control {
             running.await;
             stopped.cancel();
         });
-        tokio::spawn(follow(gateway, sender, ended, reconnect, stop));
+        tokio::spawn(follow(gateway, sender, announcer, reconnect, stop));
         control
     }
 
     pub fn ready(&self) -> bool {
-        *self.inner.ready.borrow() && !self.inner.sender.is_closed()
+        self.inner.readiness.borrow().ready() && !self.inner.sender.is_closed()
     }
 
     pub async fn command(&self, id: Uuid, command: Command) -> Result<Call, Failure> {
@@ -187,8 +217,7 @@ impl Control {
 
     /// Reports whether the server knows every call of the gateway.
     pub fn initialized(&self) -> bool {
-        let known = *self.inner.known.borrow();
-        is_current(known, &self.inner.ended_streams) && !self.inner.sender.is_closed()
+        self.inner.readiness.borrow().initialized() && !self.inner.sender.is_closed()
     }
 
     pub async fn maintenance(&self, enabled: bool) -> Result<(), Failure> {
@@ -233,13 +262,13 @@ impl Control {
     }
 
     /// Reports each change of the readiness for new calls.
-    pub fn readiness(&self) -> watch::Receiver<bool> {
-        self.inner.ready.clone()
+    pub fn readiness(&self) -> watch::Receiver<Readiness> {
+        self.inner.readiness.clone()
     }
 
     pub async fn wait_ready(&self) -> anyhow::Result<()> {
-        let mut readiness = self.inner.ready.clone();
-        tokio::time::timeout(READY_WITHIN, readiness.wait_for(|ready| *ready)).await??;
+        let mut readiness = self.readiness();
+        tokio::time::timeout(READY_WITHIN, readiness.wait_for(|now| now.ready())).await??;
         Ok(())
     }
 }
@@ -305,9 +334,7 @@ struct Actor {
     config: Config,
     gateway: CallGateway,
     store: Store,
-    ready: watch::Sender<bool>,
-    known: watch::Sender<Option<u64>>,
-    ended_streams: watch::Receiver<u64>,
+    announcer: Announcer,
     /// The event stream that the last event came from.
     stream: u64,
     service: Service,
@@ -340,7 +367,7 @@ impl Actor {
                     self.stream = stream;
                     if let Err(error) = self.event(event).await {
                         tracing::warn!(operation = "gateway_event", code = "event_failed", %error);
-                        if self.known.borrow().is_none() {
+                        if self.announcer.readiness.borrow().known.is_none() {
                             self.reconnect.notify_one();
                         }
                     }
@@ -369,12 +396,12 @@ impl Actor {
         if busy && service != Service::Open {
             return Err(Failure::Busy);
         }
-        let known = *self.known.borrow();
-        if service == Service::Closing && !is_current(known, &self.ended_streams) {
+        let readiness = *self.announcer.readiness.borrow();
+        if service == Service::Closing && !readiness.initialized() {
             return Err(Failure::Unavailable);
         }
         self.service = service;
-        self.open(known.is_some());
+        self.open(readiness.known.is_some());
         Ok(())
     }
 
@@ -488,10 +515,10 @@ impl Actor {
     /// Accepts calls and recording jobs while the gateway is known and no maintenance runs.
     /// Whoever waits for the readiness then finds the jobs in the matching state.
     fn open(&self, known: bool) {
-        let ready = known && self.service == Service::Open;
-        self.store.pause_background(!ready);
-        self.known.send_replace(known.then_some(self.stream));
-        self.ready.send_replace(ready);
+        self.announcer.change(|now| {
+            now.known = known.then_some(self.stream);
+            now.open = self.service == Service::Open;
+        });
     }
 
     async fn lose_stream(&mut self) -> Result<(), Failure> {
@@ -854,11 +881,6 @@ impl Actor {
     }
 }
 
-/// The list of a stream that already ended proves nothing.
-fn is_current(known: Option<u64>, ended_streams: &watch::Receiver<u64>) -> bool {
-    known == Some(*ended_streams.borrow())
-}
-
 fn ended(call: &CallSnapshot) -> bool {
     matches!(call.state, CallState::Ended | CallState::Interrupted)
 }
@@ -909,7 +931,7 @@ async fn expired(deadline: Option<(Instant, Due)>) -> Due {
 async fn follow(
     gateway: CallGateway,
     sender: mpsc::Sender<Request>,
-    ended: watch::Sender<u64>,
+    announcer: Announcer,
     reconnect: Arc<Notify>,
     stop: CancellationToken,
 ) {
@@ -931,7 +953,7 @@ async fn follow(
                 }
             }
         }
-        ended.send_replace(stream + 1);
+        announcer.change(|now| now.ended_streams = stream + 1);
         if sender.send(Request::Lost).await.is_err() {
             return;
         }

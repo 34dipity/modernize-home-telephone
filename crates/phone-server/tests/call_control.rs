@@ -786,19 +786,33 @@ async fn an_ended_stream_never_proves_that_the_server_knows_the_calls() {
             home.gateway.streams() == streams
         })
         .await;
-        assert!(!home.control.initialized(), "stream {streams}");
+        assert_eq!(home.knowledge(), UNAWARE, "stream {streams}");
     }
     answers.add_permits(1);
     home.until("the server never read the second list", |home| {
         home.gateway.choices(id).len() == 2
     })
     .await;
-    assert!(!home.control.initialized(), "the second stream ended");
+    assert_eq!(home.knowledge(), UNAWARE, "the second stream ended");
     answers.add_permits(1);
     home.until("the server never read the last list", |home| {
-        home.control.initialized()
+        home.knowledge() == AWARE
     })
     .await;
+}
+
+type Knowledge = [(&'static str, bool); 3];
+const AWARE: Knowledge = [("initialized", true), ("ready", true), ("paused", false)];
+const UNAWARE: Knowledge = [("initialized", false), ("ready", false), ("paused", true)];
+
+impl Home {
+    fn knowledge(&self) -> Knowledge {
+        [
+            ("initialized", self.control.initialized()),
+            ("ready", self.control.ready()),
+            ("paused", self.control.store.background_paused()),
+        ]
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
