@@ -766,6 +766,20 @@ previous_gap = "A shared Cargo target directory reused the Rusterisk call path w
 enforcement = "The build recipes keep workspace targets in source-specific Docker layers and cache registry downloads independently."
 
 [[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "a_ready_telephone_already_runs_its_recording_jobs"
+invariant = "A telephone that reports readiness already runs its recording jobs."
+previous_gap = "The storage lab alone started a job right after the readiness, and the job sometimes found the earlier pause."
+enforcement = "An observer reads the pause at each of 500 changes to readiness, and the earlier order fails the test."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "a_transcript_needs_a_recording_without_a_recording_section"
+invariant = "An installation without recording settings records the call that its transcript needs."
+previous_gap = "Each recording test supplied the recording settings, so the missing section had no test."
+enforcement = "The test connects a call for each transcript provider, with and without its key."
+
+[[cases]]
 source = "crates/phone-server/tests/console_contract.rs"
 test = "external_scripts_cannot_silently_qualify_as_plain_settings"
 invariant = "External scripts require reviewed behavior before settings can be submitted."
