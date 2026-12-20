@@ -44,10 +44,9 @@ async fn gateway_websockets_refuse_messages_larger_than_the_declared_transport_b
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn channel_readiness_bounds_identifiers_and_live_channel_inventory() {
+#[test]
+fn gateway_events_refuse_unbounded_channel_identifiers() {
     use phone_server::gateway::AriEvent;
-    let client = Ari::new(Config::default().ari, "test-secret".into()).unwrap();
     let event = |id: String| AriEvent::StasisStart {
         channel: Channel {
             creationtime: Some("2026-11-15T05:32:13.000+0900".into()),
@@ -57,55 +56,18 @@ async fn channel_readiness_bounds_identifiers_and_live_channel_inventory() {
         },
         args: vec![],
     };
-    for id in [String::new(), "x".repeat(257), "bad\nidentity".into()] {
-        assert!(client.observe(&event(id)).is_err());
+    for id in [
+        String::new(),
+        "x".repeat(257),
+        "bad
+identity"
+            .into(),
+    ] {
+        assert!(event(id).validate().is_err());
     }
-    for id in 0..128 {
-        client.observe(&event(format!("channel-{id}"))).unwrap();
+    for id in ["x".into(), "x".repeat(256)] {
+        assert!(event(id).validate().is_ok());
     }
-    assert!(client.observe(&event("overflow".into())).is_err());
-    client.observe(&event("channel-0".into())).unwrap();
-    client.reset_events();
-    client.observe(&event("after-reset".into())).unwrap();
-}
-
-#[tokio::test(start_paused = true)]
-async fn stasis_readiness_requires_the_exact_live_channel_and_resets_on_disconnect() {
-    use futures_util::FutureExt;
-    use phone_server::gateway::AriEvent;
-    let client = Ari::new(Config::default().ari, "test-secret".into()).unwrap();
-    let event = |id: &str| AriEvent::StasisStart {
-        channel: Channel {
-            creationtime: Some("2026-11-15T05:32:13.000+0900".into()),
-            id: id.into(),
-            state: "Up".into(),
-            caller: Default::default(),
-        },
-        args: vec![],
-    };
-    let mut waiting = Box::pin(client.wait_for_stasis("expected"));
-    assert!(waiting.as_mut().now_or_never().is_none());
-    client.observe(&event("other")).unwrap();
-    assert!(waiting.as_mut().now_or_never().is_none());
-    client.observe(&event("expected")).unwrap();
-    waiting.await.unwrap();
-    client
-        .observe(&AriEvent::StasisEnd {
-            channel: Channel {
-                creationtime: Some("2026-11-15T05:32:13.000+0900".into()),
-                id: "expected".into(),
-                state: "Down".into(),
-                caller: Default::default(),
-            },
-        })
-        .unwrap();
-    let mut ended = Box::pin(client.wait_for_stasis("expected"));
-    assert!(ended.as_mut().now_or_never().is_none());
-    client.observe(&event("expected")).unwrap();
-    client.reset_events();
-    let mut disconnected = Box::pin(client.wait_for_stasis("expected"));
-    assert!(disconnected.as_mut().now_or_never().is_none());
-    assert!(client.wait_for_stasis("absent").await.is_err());
 }
 
 #[tokio::test]

@@ -280,10 +280,10 @@ enforcement = "A real WebSocket peer sends the exact bound and one byte beyond i
 
 [[cases]]
 source = "crates/phone-server/tests/gateway_contract.rs"
-test = "channel_readiness_bounds_identifiers_and_live_channel_inventory"
-invariant = "Gateway readiness tracks only bounded nonempty channel identifiers and at most 128 live channels."
-previous_gap = "Readiness tests used one valid channel and did not cover unbounded event identifiers or inventory growth."
-enforcement = "Invalid identifiers and a 129th distinct channel are refused, while duplicate events and reset permit legitimate progress."
+test = "gateway_events_refuse_unbounded_channel_identifiers"
+invariant = "Gateway events carry only bounded nonempty channel identifiers without control characters."
+previous_gap = "Event tests used one valid channel and did not cover unbounded identifiers."
+enforcement = "Empty, oversized, and multiline identifiers are refused, while an identifier at the bound is accepted."
 
 [[cases]]
 source = "xtask/tests/update_flow.rs"

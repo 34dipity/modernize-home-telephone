@@ -1055,7 +1055,6 @@ async fn drive_events(ari: Ari, sender: mpsc::Sender<Request>, stop: Cancellatio
     loop {
         let connection = tokio::select! { _ = stop.cancelled() => break, result = ari.connect_events() => result };
         if let Ok(mut socket) = connection {
-            ari.reset_events();
             if sender.send(Request::Connection(true)).await.is_err() {
                 break;
             }
@@ -1065,7 +1064,7 @@ async fn drive_events(ari: Ari, sender: mpsc::Sender<Request>, stop: Cancellatio
                     Some(Ok(tokio_tungstenite::tungstenite::Message::Text(text))) => {
                         match serde_json::from_str::<AriEvent>(&text) {
                             Ok(event) => {
-                                if ari.observe(&event).is_err() {
+                                if event.validate().is_err() {
                                     break;
                                 }
                                 if matches!(
@@ -1090,7 +1089,6 @@ async fn drive_events(ari: Ari, sender: mpsc::Sender<Request>, stop: Cancellatio
                 }
             }
         }
-        ari.reset_events();
         if sender.send(Request::Connection(false)).await.is_err() {
             break;
         }
