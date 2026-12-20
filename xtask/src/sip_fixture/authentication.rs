@@ -59,13 +59,17 @@ Content-Length: 0
 ]]></send>
 </scenario>
 "#;
-// A telephone sends its ACK and BYE to the Contact in the answer.
-const ANSWER: &str = r#"<recv response="200"><action>
+/// Receives an answer and sends the later ACK and BYE to its Contact, as a telephone does.
+pub(super) fn answer(attributes: &str) -> String {
+    format!(
+        r#"<recv response="200"{attributes}><action>
 <ereg regexp="sip:([^@]*@)?([^:;&gt;]+):([0-9]+)" search_in="hdr" header="Contact:" check_it="true" assign_to="target,user,host,port"/>
 <setdest host="[$host]" port="[$port]" protocol="udp"/>
 </action></recv>
 <Reference variables="user"/>
-"#;
+"#
+    )
+}
 
 pub fn check_channel(
     value: &serde_json::Value,
@@ -182,7 +186,7 @@ pub fn scenario(
             if register {
                 steps += "<recv response=\"200\"/>\n";
             } else {
-                steps += ANSWER;
+                steps += &answer("");
                 steps += &message("ACK", 2, true, user, password, false, false);
                 steps += &format!("<pause milliseconds=\"{}\"/>\n", talk.as_millis());
                 steps += &message("BYE", 3, true, user, password, false, false);
