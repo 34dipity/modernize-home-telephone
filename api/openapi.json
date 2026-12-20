@@ -337,34 +337,6 @@
         }
       }
     },
-    "/api/lab/incoming": {
-      "post": {
-        "tags": [],
-        "operationId": "lab_incoming",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LabIncoming"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LabResult"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/push-subscriptions": {
       "post": {
         "tags": [],
@@ -680,29 +652,6 @@
             "format": "int64"
           },
           "kind": {
-            "type": "string"
-          }
-        }
-      },
-      "LabIncoming": {
-        "type": "object",
-        "required": [
-          "scenario"
-        ],
-        "properties": {
-          "scenario": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
-      "LabResult": {
-        "type": "object",
-        "required": [
-          "channel_id"
-        ],
-        "properties": {
-          "channel_id": {
             "type": "string"
           }
         }
