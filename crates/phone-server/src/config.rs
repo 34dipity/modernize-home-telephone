@@ -10,6 +10,7 @@ const DEFAULT_PUBLIC_ORIGIN: &str = "http://localhost:8787";
 const DEFAULT_ARI_URL: &str = "http://127.0.0.1:8088/ari/";
 const DEFAULT_GATEWAY_URL: &str = "http://127.0.0.1:8088/";
 
+use phone_core::home::RING_SECONDS;
 use serde::{Deserialize, Serialize};
 use std::{net::SocketAddr, path::PathBuf};
 
@@ -464,6 +465,10 @@ impl Config {
                 "timer must be between 1 and 3600 seconds"
             );
         }
+        ensure!(
+            self.timers.ringing_seconds < RING_SECONDS,
+            "ringing_seconds must be less than {RING_SECONDS}"
+        );
         for name in [
             &self.api_token_env,
             &self.gateway.password_env,

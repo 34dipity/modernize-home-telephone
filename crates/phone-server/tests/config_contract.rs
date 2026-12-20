@@ -257,6 +257,16 @@ fn malformed_configuration_is_refused_instead_of_ignored() {
 }
 
 #[test]
+fn the_ringing_limit_stays_under_the_limit_of_the_gateway() {
+    let mut config = Config::default();
+    config.timers.ringing_seconds = phone_core::home::RING_SECONDS - 1;
+    config.validate().unwrap();
+    config.timers.ringing_seconds = phone_core::home::RING_SECONDS;
+    let refused = config.validate().unwrap_err().to_string();
+    assert_eq!(refused, "ringing_seconds must be less than 60");
+}
+
+#[test]
 fn dialed_numbers_cannot_inject_sip_or_dialplan_syntax() {
     for number in ["0", "0312345678", "+81312345678"] {
         assert!(valid_number(number), "{number}");
