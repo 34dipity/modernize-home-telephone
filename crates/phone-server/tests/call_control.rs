@@ -526,6 +526,23 @@ async fn a_recording_stops_at_its_limit_while_the_people_keep_talking() {
 }
 
 #[tokio::test]
+async fn a_refused_stop_of_the_recording_is_repeated() {
+    let mut home = Home::with(|config| recorded(config, 1)).await;
+    let id = home.connected(LINE).await;
+    home.gateway
+        .refuse(Method::POST, "media", StatusCode::SERVICE_UNAVAILABLE);
+    let stop = json!({"operation": "stop_recording", "name": format!("hp-{id}")});
+    for stops in [1, 2] {
+        home.until("the recording continues", |home| {
+            let media = home.gateway.media(id);
+            media.iter().filter(|request| **request == stop).count() == stops
+        })
+        .await;
+        home.gateway.accept();
+    }
+}
+
+#[tokio::test]
 async fn a_recording_that_the_gateway_lost_counts_as_failed() {
     for ended in [false, true] {
         let mut home = Home::with(|config| recorded(config, 60)).await;

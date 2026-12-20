@@ -1,7 +1,7 @@
 const REQUEST_CAPACITY: usize = 128;
 const READY_WITHIN: Duration = Duration::from_secs(5);
 const RECONNECT_AFTER: Duration = Duration::from_secs(2);
-const CLOSE_AGAIN_AFTER: Duration = Duration::from_secs(1);
+const TRY_AGAIN_AFTER: Duration = Duration::from_secs(1);
 const HOLD_SOUND: &str = "hold";
 const MAX_TONES: usize = 32;
 
@@ -382,11 +382,15 @@ impl Actor {
 
     async fn stop_recording(&mut self) -> Result<(), Failure> {
         let active = self.active.as_mut().ok_or(Failure::NotFound)?;
-        active.record_until = None;
+        active.record_until = Some(Instant::now() + TRY_AGAIN_AFTER);
         let id = active.call.id;
         let name = recording_name(id)?;
         let request = MediaRequest::StopRecording { name };
-        self.gateway.media(id, &request).await
+        self.gateway.media(id, &request).await?;
+        if let Some(active) = &mut self.active {
+            active.record_until = None;
+        }
+        Ok(())
     }
 
     /// Accepts calls and recording jobs while the gateway is known and no maintenance runs.
@@ -645,7 +649,7 @@ impl Actor {
         let freed = self.hang_up(call.id).await;
         if let Some(active) = &mut self.active {
             active.unsaved = saved.is_err();
-            active.close_again = Some(Instant::now() + CLOSE_AGAIN_AFTER);
+            active.close_again = Some(Instant::now() + TRY_AGAIN_AFTER);
         }
         saved.and(freed)?;
         self.occupy(None);
