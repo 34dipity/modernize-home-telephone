@@ -70,7 +70,11 @@ impl Home {
     }
 }
 
-async fn connect(gateway: &Gateway, directory: &Path, edit: impl FnOnce(&mut Config)) -> Control {
+async fn parts(
+    gateway: &Gateway,
+    directory: &Path,
+    edit: impl FnOnce(&mut Config),
+) -> (Config, CallGateway, Store) {
     let mut config = Config {
         data_dir: directory.into(),
         ..Config::default()
@@ -80,6 +84,11 @@ async fn connect(gateway: &Gateway, directory: &Path, edit: impl FnOnce(&mut Con
     edit(&mut config);
     let store = Store::open(&directory.join("phone.sqlite")).await.unwrap();
     let client = CallGateway::new(&config.gateway, PASSWORD).unwrap();
+    (config, client, store)
+}
+
+async fn connect(gateway: &Gateway, directory: &Path, edit: impl FnOnce(&mut Config)) -> Control {
+    let (config, client, store) = parts(gateway, directory, edit).await;
     Control::start(config, client, store)
 }
 
@@ -482,4 +491,18 @@ async fn a_hangup_frees_the_line_while_the_history_is_locked() {
     assert_eq!(ended.reason.as_deref(), Some("local_hangup"));
     let next = home.offer(LINE, NUMBER);
     assert_eq!(home.next("ringing").await.id, next);
+}
+
+#[tokio::test]
+async fn a_conversation_survives_a_lost_event_stream() {
+    let mut home = Home::start().await;
+    let id = home.connected(LINE).await;
+    home.control.command(id, Command::Hold).await.unwrap();
+    home.next("state").await;
+    home.gateway.disconnect();
+    // The gateway brings a held person back when the stream closes.
+    assert_eq!(home.next("state").await.phase, Phase::Connected);
+    home.control.wait_ready().await.unwrap();
+    let ended = home.control.command(id, Command::Hangup).await.unwrap();
+    assert_eq!(ended.reason.as_deref(), Some("local_hangup"));
 }

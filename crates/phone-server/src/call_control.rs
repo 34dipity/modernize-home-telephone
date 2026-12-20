@@ -174,7 +174,9 @@ impl Actor {
                     }
                 }
                 Some(Request::Lost) => {
-                    self.ready.send_replace(false);
+                    if let Err(error) = self.lose_stream().await {
+                        tracing::warn!(operation = "gateway_stream", code = "resume_failed", %error);
+                    }
                 }
                 Some(Request::Command { id, command, reply }) => {
                     let _ = reply.send(self.command(id, command).await);
@@ -280,6 +282,15 @@ impl Actor {
         let name = recording_name(id)?;
         let request = MediaRequest::StopRecording { name };
         self.gateway.media(id, &request).await
+    }
+
+    /// Follows the gateway, which resumes a held person without an event stream.
+    async fn lose_stream(&mut self) -> Result<(), Failure> {
+        self.ready.send_replace(false);
+        if self.allowed(Action::Resume).is_ok() {
+            self.transition(Action::Resume, "state").await?;
+        }
+        Ok(())
     }
 
     async fn event(&mut self, event: CallEvent) -> Result<(), Failure> {

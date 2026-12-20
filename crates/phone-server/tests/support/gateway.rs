@@ -140,6 +140,10 @@ impl Gateway {
         assert!(chosen.is_ok(), "no destination for {id}");
     }
 
+    pub fn idle(&self) -> bool {
+        self.shared.calls.lock().unwrap().live.is_empty()
+    }
+
     /// Ends a call without an event, as a gateway does after its restart.
     pub fn forget(&self, id: uuid::Uuid) {
         let mut calls = self.shared.calls.lock().unwrap();
