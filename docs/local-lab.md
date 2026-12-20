@@ -12,9 +12,16 @@ mise x -- just lab
 ```
 
 The command initializes `.local/telephone` when absent, builds the app and Rusterisk images, and starts the managed installation.
-Open `http://localhost:8787` to simulate incoming calls, enable browser audio, inspect history, and replay recordings.
+Open `http://localhost:8787` to enable browser audio, inspect history, and replay recordings.
 Grant microphone access before starting browser calls.
-Simulated callers use an authenticated loopback SIP endpoint and play the bundled caller audio.
+
+```sh
+mise x -- just lab-call 0312345678 30 20
+```
+
+The command calls the lab from a simulated telephone line with the credentials of the telephone adapter.
+The caller waits up to 30 seconds for an answer, plays a tone for 20 seconds, and hangs up.
+A caller without an answer gives up and cancels the call.
 The browser command runs pinned Chromium on the same Linux loopback network as the gateway and supplies a microphone recording.
 
 ```sh
@@ -27,7 +34,8 @@ mise x -- just deployment
 The browser command starts a bounded SIPp responder using the User Datagram Protocol (UDP) on loopback port 5070.
 The responder echoes Real-time Transport Protocol (RTP) media on port 6000.
 The fixture leaves the adjacent control port closed while the browser checks the echoed audio.
-The browser suite verifies outgoing calls, answered incoming calls, hold, resume, number rules, recording, accessibility, and narrow layout.
+The browser suite verifies outgoing calls, answered and abandoned incoming calls, hold, resume, number rules, recording, accessibility, and narrow layout.
+It then lets a simulated handset ring and requires the ringing to stop after the caller gives up.
 SIPp must report exactly one completed dialog and no failed or active call.
 
 Deployment rehearsal requires an idle mock installation built from the current sources.
