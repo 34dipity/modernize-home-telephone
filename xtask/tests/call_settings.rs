@@ -37,3 +37,29 @@ fn the_gateway_gives_phones_its_own_address_and_keeps_apps_on_loopback() {
         );
     }
 }
+
+#[test]
+fn each_phone_signs_in_with_its_managed_password() {
+    let settings = settings("192.0.2.10", false);
+    for (kind, number, username, password) in [
+        ("extensions", "201", "handset", "privateGatewayCredential"),
+        ("extensions", "202", "browser", "privateBrowserCredential"),
+        ("trunks", "fxo", "fxo", "privateGatewayCredential"),
+    ] {
+        let phone = &settings[kind][number];
+        assert_eq!(phone["username"].as_str(), Some(username));
+        assert_eq!(phone["password"].as_str(), Some(password));
+    }
+    assert_eq!(
+        settings["extensions"]["202"]["webrtc"].as_bool(),
+        Some(true)
+    );
+    assert!(settings["extensions"]["201"].get("webrtc").is_none());
+    assert!(
+        settings["trunks"]["fxo"].get("contact").is_none(),
+        "the adapter registers its own address"
+    );
+    let mut unsafe_password = configuration("192.0.2.10", false);
+    unsafe_password.gateway_password = "secret\"\n[applications.other]";
+    assert!(call_settings(&unsafe_password).is_err());
+}

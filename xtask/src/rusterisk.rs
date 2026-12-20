@@ -18,6 +18,9 @@ fn phones_reach(address: IpAddr, lab: bool) -> bool {
         && address != IpAddr::V4(Ipv4Addr::BROADCAST)
 }
 
+const HANDSET: &str = "201";
+const BROWSER: &str = "202";
+
 /// Writes the settings of the gateway that offers its calls to the telephone server.
 pub fn call_settings(config: &Configuration<'_>) -> anyhow::Result<String> {
     crate::asterisk::validate_credentials(config)?;
@@ -30,8 +33,22 @@ pub fn call_settings(config: &Configuration<'_>) -> anyhow::Result<String> {
 http = "127.0.0.1:8088"
 audio_ports = {{ first = 10000, last = 10099 }}
 
+[extensions.{HANDSET}]
+username = "handset"
+password = "{gateway}"
+
+[extensions.{BROWSER}]
+username = "browser"
+password = "{browser}"
+webrtc = true
+
+[trunks.fxo]
+username = "fxo"
+password = "{gateway}"
 "#,
         listener = SocketAddr::new(config.address, SIP_PORT),
+        browser = config.browser_password,
+        gateway = config.gateway_password,
     ))
 }
 
