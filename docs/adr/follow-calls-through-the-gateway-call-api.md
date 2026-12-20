@@ -19,7 +19,7 @@ Use the gateway's Rust client at the commit that builds the gateway image.
 Take the gateway's call identity instead of [channel fingerprints](consume-gateway-ingress-identities-before-publishing-calls.md).
 Keep separate settings and data for each gateway, so a rollback finds its own files.
 Offer incoming calls to every phone, and let the handset ring when the server is away.
-After a reconnection, adopt the calls that the gateway lists.
+After a reconnection, continue the recorded call that the gateway lists.
 End a second call while the line is busy.
 Count the recording limit of an adopted call from its start.
 
