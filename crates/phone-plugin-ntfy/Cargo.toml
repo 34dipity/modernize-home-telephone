@@ -16,5 +16,8 @@ time = { version = "0.3", features = ["formatting"] }
 url = "2"
 uuid = "1"
 
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
+
 [lints]
 workspace = true

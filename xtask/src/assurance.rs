@@ -106,6 +106,40 @@ pub fn check_kani(value: &serde_json::Value, names: &[String]) -> anyhow::Result
     );
     Ok(())
 }
+pub fn check_mutants(value: &serde_json::Value, sources: &[&str]) -> anyhow::Result<()> {
+    let count = |name: &str| {
+        value[name]
+            .as_u64()
+            .with_context(|| format!("missing mutation count: {name}"))
+    };
+    let caught = count("caught")?;
+    ensure!(
+        caught > 0
+            && count("missed")? == 0
+            && count("timeout")? == 0
+            && caught.checked_add(count("unviable")?) == Some(count("total_mutants")?),
+        "mutants survived or the campaign is incomplete"
+    );
+    let outcomes = value["outcomes"]
+        .as_array()
+        .context("missing mutation outcomes")?;
+    ensure!(
+        !sources.is_empty(),
+        "the mutation campaign names no sources"
+    );
+    for source in sources {
+        ensure!(
+            outcomes
+                .iter()
+                .any(|outcome| outcome["summary"] == "CaughtMutant"
+                    && outcome["scenario"]["Mutant"]["file"]
+                        .as_str()
+                        .is_some_and(|file| file.starts_with(source))),
+            "the mutation campaign challenged nothing in {source}"
+        );
+    }
+    Ok(())
+}
 struct RuntimeNames {
     ghost: bool,
 }
@@ -313,6 +347,7 @@ pub enum Check {
     Miri,
     Fuzz,
     Mutants,
+    PluginMutants,
     WebMutants,
     ConsoleMutants,
 }
@@ -323,6 +358,7 @@ impl Check {
             Self::Miri => "miri",
             Self::Fuzz => "fuzz",
             Self::Mutants => "mutants",
+            Self::PluginMutants => "plugin_mutants",
             Self::WebMutants => "web_mutants",
             Self::ConsoleMutants => "console_mutants",
         }
@@ -331,7 +367,7 @@ impl Check {
         match self {
             Self::WebMutants => Some("web"),
             Self::ConsoleMutants => Some("console"),
-            Self::Proof | Self::Miri | Self::Fuzz | Self::Mutants => None,
+            Self::Proof | Self::Miri | Self::Fuzz | Self::Mutants | Self::PluginMutants => None,
         }
     }
 }
@@ -345,26 +381,48 @@ struct Receipt {
     report_sha256: String,
     artifacts: BTreeMap<String, String>,
 }
+#[cfg(test)]
+#[test]
+fn a_campaign_result_depends_on_the_cargo_settings_of_its_build() {
+    for check in [
+        Check::Proof,
+        Check::Miri,
+        Check::Fuzz,
+        Check::Mutants,
+        Check::PluginMutants,
+    ] {
+        assert!(binds(check, ".cargo/config.toml"), "{}", check.name());
+    }
+    for check in [Check::WebMutants, Check::ConsoleMutants] {
+        assert!(!binds(check, ".cargo/config.toml"), "{}", check.name());
+    }
+}
+
 fn binding(check: Check) -> anyhow::Result<BTreeMap<String, String>> {
     let files = crate::package::source_files(Path::new("."))?;
     Ok(files
         .into_iter()
-        .filter(|(name, _)| {
-            if let Some(directory) = check.node_directory() {
-                name.starts_with(&format!("{directory}/"))
-                    || name == recipe(check)
-                    || name.starts_with("xtask/")
-            } else {
-                name.starts_with("crates/phone-core/")
-                    || name == "Cargo.toml"
-                    || name == "Cargo.lock"
-                    || name == "verification/Dockerfile"
-                    || name.starts_with("xtask/")
-                    || name == "verification/contracts.toml"
-                    || (matches!(check, Check::Fuzz) && name.starts_with("fuzz/"))
-            }
-        })
+        .filter(|(name, _)| binds(check, name))
         .collect())
+}
+
+fn binds(check: Check, name: &str) -> bool {
+    if let Some(directory) = check.node_directory() {
+        name.starts_with(&format!("{directory}/"))
+            || name == recipe(check)
+            || name.starts_with("xtask/")
+    } else {
+        name.starts_with("crates/phone-core/")
+            || name == "Cargo.toml"
+            || name == "Cargo.lock"
+            || name.starts_with(".cargo/")
+            || name == "verification/Dockerfile"
+            || name.starts_with("xtask/")
+            || name == "verification/contracts.toml"
+            || (matches!(check, Check::Fuzz) && name.starts_with("fuzz/"))
+            || (matches!(check, Check::PluginMutants)
+                && PLUGIN_SOURCES.iter().any(|source| name.starts_with(source)))
+    }
 }
 fn run_logged(command: &mut Command, path: &Path) -> anyhow::Result<std::process::ExitStatus> {
     let result = command.output()?;
@@ -686,21 +744,8 @@ pub fn inside(check: Check) -> anyhow::Result<()> {
             let status = run_logged(&mut command, &run.join("mutants.log"))?;
             let report = run.join("mutants.out/outcomes.json");
             let value: serde_json::Value = serde_json::from_slice(&std::fs::read(&report)?)?;
-            ensure!(
-                status.success()
-                    && value["total_mutants"]
-                        .as_u64()
-                        .is_some_and(|count| count > 0)
-                    && value["caught"].as_u64().is_some_and(|count| count > 0)
-                    && value["missed"] == 0
-                    && value["timeout"] == 0
-                    && value["caught"]
-                        .as_u64()
-                        .zip(value["unviable"].as_u64())
-                        .is_some_and(|(caught, unviable)| Some(caught + unviable)
-                            == value["total_mutants"].as_u64()),
-                "mutants survived or the campaign is incomplete"
-            );
+            ensure!(status.success(), "the Rust mutation campaign failed");
+            check_mutants(&value, &["crates/phone-core/"])?;
             let image_results: Vec<_> = value["outcomes"]
                 .as_array()
                 .context("missing mutation outcomes")?
@@ -738,6 +783,26 @@ pub fn inside(check: Check) -> anyhow::Result<()> {
                     "verification adapter mutation was not caught: {function}"
                 );
             }
+            report
+        }
+        Check::PluginMutants => {
+            let mut command = Command::new("cargo");
+            command
+                .env("CARGO_INCREMENTAL", "0")
+                .args(["mutants", "--jobs", "1", "--build-timeout", "300"])
+                .args(["--timeout", "60", "--output"])
+                .arg(&run);
+            for source in PLUGIN_SOURCES {
+                let package = source.trim_start_matches("crates/").trim_end_matches('/');
+                command.args(["--package", package]);
+            }
+            let status = run_logged(&mut command, &run.join("mutants.log"))?;
+            ensure!(status.success(), "the plugin mutation campaign failed");
+            let report = run.join("mutants.out/outcomes.json");
+            check_mutants(
+                &serde_json::from_slice(&std::fs::read(&report)?)?,
+                PLUGIN_SOURCES,
+            )?;
             report
         }
         Check::WebMutants | Check::ConsoleMutants => unreachable!(),
@@ -1187,6 +1252,7 @@ pub fn receipts() -> anyhow::Result<()> {
         Check::Miri,
         Check::Fuzz,
         Check::Mutants,
+        Check::PluginMutants,
         Check::WebMutants,
         Check::ConsoleMutants,
     ] {
@@ -1228,6 +1294,11 @@ const PATH_LENGTH_GUARD: &str =
     "if !crate::bytes::nonempty_within(bytes.len(), MAX_RELATIVE_PATH_BYTES) { return false; }";
 const NUMBER_LENGTH_GUARD: &str = "if !bytes::nonempty_within(bytes.len(), MAX_DIAL_NUMBER_BYTES) { return Err(Refusal::InvalidNumber); }";
 const CACHE_KEY_HEX_DIGITS: usize = 24;
+const PLUGIN_SOURCES: &[&str] = &[
+    "crates/phone-plugin-nas/",
+    "crates/phone-plugin-ntfy/",
+    "crates/phone-plugin-phonebook/",
+];
 const IMAGE_ID_LENGTH: usize = 71;
 const SHA256_HEX_DIGITS: usize = 64;
 const NODE_VERIFICATION_ROOT: &str = "/opt";

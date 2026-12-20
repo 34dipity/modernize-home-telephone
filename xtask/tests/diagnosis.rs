@@ -25,7 +25,7 @@ fn diagnostics_fail_and_name_each_unusable_part() {
     }
 }
 
-fn diagnose(mode: &str, schema: u32, bind: Option<&str>) -> String {
+fn diagnose(mode: Option<&str>, schema: u32, bind: Option<&str>) -> String {
     let root = tempfile::tempdir().unwrap();
     let directory = root.path().canonicalize().unwrap().join("installation");
     let config = directory.join("config");
@@ -33,7 +33,9 @@ fn diagnose(mode: &str, schema: u32, bind: Option<&str>) -> String {
     std::fs::write(
         config.join("homephone.toml"),
         format!(
-            "mode = '{mode}'\ninstance_id = '{}'\nlisten = '127.0.0.1:1'\ndata_dir = '{}'\n",
+            "{}instance_id = '{}'\nlisten = '127.0.0.1:1'\ndata_dir = '{}'\n",
+            mode.map(|mode| format!("mode = '{mode}'\n"))
+                .unwrap_or_default(),
             uuid::Uuid::new_v4(),
             directory.join("data").display()
         ),
@@ -73,36 +75,43 @@ fn diagnose(mode: &str, schema: u32, bind: Option<&str>) -> String {
 
 #[test]
 fn the_doctor_command_reads_the_installed_phone_listener() {
-    let error = diagnose("production", RUSTERISK_RELEASE_SCHEMA, Some("0.0.0.0:5060"));
+    let error = diagnose(
+        Some("production"),
+        RUSTERISK_RELEASE_SCHEMA,
+        Some("0.0.0.0:5060"),
+    );
     assert!(
         error.contains("phone listener: phones can't use bind=0.0.0.0:5060"),
         "{error}"
     );
     let error = diagnose(
-        "production",
+        Some("production"),
         RUSTERISK_RELEASE_SCHEMA,
         Some("192.0.2.10:5060"),
     );
     assert!(!error.contains("phone listener"), "{error}");
-    let error = diagnose("production", RUSTERISK_RELEASE_SCHEMA, None);
+    let error = diagnose(Some("production"), RUSTERISK_RELEASE_SCHEMA, None);
     assert!(error.contains("phone listener: read"), "{error}");
 }
 
 #[test]
 fn only_a_lab_accepts_a_listener_on_its_own_computer() {
     let local = Some("127.0.0.1:5060");
-    let error = diagnose("production", RUSTERISK_RELEASE_SCHEMA, local);
+    let error = diagnose(Some("production"), RUSTERISK_RELEASE_SCHEMA, local);
     assert!(
         error.contains("phone listener: phones can't use bind=127.0.0.1:5060"),
         "{error}"
     );
-    let error = diagnose("lab", RUSTERISK_RELEASE_SCHEMA, local);
+    let error = diagnose(Some("lab"), RUSTERISK_RELEASE_SCHEMA, local);
+    assert!(!error.contains("phone listener"), "{error}");
+    // The app uses lab mode when the installation names none.
+    let error = diagnose(None, RUSTERISK_RELEASE_SCHEMA, local);
     assert!(!error.contains("phone listener"), "{error}");
 }
 
 #[test]
 fn an_asterisk_release_needs_no_rusterisk_listener() {
-    let error = diagnose("production", 1, None);
+    let error = diagnose(Some("production"), 1, None);
     assert!(!error.contains("phone listener"), "{error}");
 }
 

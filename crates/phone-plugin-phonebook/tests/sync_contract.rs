@@ -1,5 +1,5 @@
 use phone_core::{DialNumber, directory::NationalNumber};
-use phone_plugin_phonebook::{INDEX_FILE, Limits, Report, Sync, lookup};
+use phone_plugin_phonebook::{INDEX_FILE, Limits, Report, Sync, install, label, lookup};
 use sha2::Digest as _;
 use std::sync::{Arc, Mutex};
 
@@ -380,6 +380,103 @@ async fn origins_must_be_https_or_loopback_fixtures_and_refuse_redirects() {
     assert!(client(&fixture.origin).run(data.path()).await.is_err());
     assert_eq!(fixture.served.lock().unwrap().downloads, 0);
     assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn a_refused_row_is_named_by_its_position() {
+    let data = tempfile::tempdir().unwrap();
+    for (position, rows) in [
+        (1, ["3\t25208\t病院\t住所\t077-551-1234\t\t0\t0\t", ROWS[2]]),
+        (2, [ROWS[2], "3\t25208\t病院\t住所\t077-551-1234\t\t0\t0\t"]),
+    ] {
+        let fixture = serve(FIRST, &decoded(FIRST, 2, &rows)).await;
+        let error = client(&fixture.origin).run(data.path()).await.unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!("directory row {position} names an unknown category")
+        );
+    }
+}
+
+#[test]
+fn a_blocked_partial_index_is_reported_by_its_own_cause() {
+    for name in ["partial", "partial-journal"] {
+        let data = tempfile::tempdir().unwrap();
+        let blocked = data.path().join(format!("{INDEX_FILE}.{name}"));
+        std::fs::create_dir(&blocked).unwrap();
+        let expected = std::fs::remove_file(&blocked).unwrap_err().kind();
+        let error = install(data.path(), FIRST, SECOND, 0, &[]).unwrap_err();
+        assert_eq!(
+            error
+                .downcast_ref::<std::io::Error>()
+                .map(std::io::Error::kind),
+            Some(expected),
+            "{name}: {error:#}"
+        );
+        assert!(!data.path().join(INDEX_FILE).exists());
+    }
+}
+
+#[tokio::test]
+async fn a_changed_archive_replaces_an_index_with_the_same_snapshot() {
+    let data = tempfile::tempdir().unwrap();
+    let fixture = serve(FIRST, &decoded(FIRST, 1, &ROWS[2..3])).await;
+    client(&fixture.origin).run(data.path()).await.unwrap();
+    {
+        let mut served = fixture.served.lock().unwrap();
+        served.archive = compressed(&decoded(FIRST, 1, &ROWS[3..4]));
+        served.listing = listing(FIRST, &served.archive, serde_json::Value::Null);
+    }
+    assert!(matches!(
+        client(&fixture.origin).run(data.path()).await.unwrap(),
+        Report::Installed { .. }
+    ));
+    assert_eq!(
+        lookup(data.path(), number("0775520001"))
+            .unwrap()
+            .as_deref(),
+        Some("第二小学校（学校）")
+    );
+}
+
+#[test]
+fn a_caller_gets_a_label_for_a_listed_national_number() {
+    let data = tempfile::tempdir().unwrap();
+    install(
+        data.path(),
+        FIRST,
+        SECOND,
+        1,
+        &[(number("0775520001"), "第一小学校（学校）".into())],
+    )
+    .unwrap();
+    for caller in ["0775520001", "+81775520001"] {
+        assert_eq!(
+            label(data.path(), caller).unwrap().as_deref(),
+            Some("第一小学校（学校）"),
+            "{caller}"
+        );
+    }
+    for caller in ["0775520002", "", "anonymous", "110", "+15550100"] {
+        assert_eq!(label(data.path(), caller).unwrap(), None, "{caller}");
+    }
+}
+
+#[test]
+fn an_index_names_its_snapshot_and_archive_by_whole_digests() {
+    let data = tempfile::tempdir().unwrap();
+    for refused in [
+        "a".repeat(63),
+        "a".repeat(65),
+        "A".repeat(64),
+        "g".repeat(64),
+        String::new(),
+    ] {
+        assert!(install(data.path(), &refused, SECOND, 0, &[]).is_err());
+        assert!(install(data.path(), FIRST, &refused, 0, &[]).is_err());
+    }
+    assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0);
+    install(data.path(), &"0af9".repeat(16), SECOND, 0, &[]).unwrap();
 }
 
 #[test]

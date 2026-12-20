@@ -282,18 +282,12 @@ impl Destination {
 
     pub async fn ensure_directory(&self) -> Result<(), Failure> {
         let mut parent = self.clone();
-        parent.directory = "/".into();
-        let mut prefix = String::new();
-        for part in self.directory.split('/') {
-            match parent.execute(&format!("mkdir {part}")).await {
+        for (container, name) in folders(&self.directory) {
+            parent.directory = container.into();
+            match parent.execute(&format!("mkdir {name}")).await {
                 Ok(()) | Err(Failure::Exists) => {}
                 Err(error) => return Err(error),
             }
-            if !prefix.is_empty() {
-                prefix.push('/');
-            }
-            prefix.push_str(part);
-            parent.directory = prefix.clone();
         }
         Ok(())
     }
@@ -305,10 +299,7 @@ impl Destination {
         expected: &Identity,
     ) -> Result<(), Failure> {
         self.run(self.retrieval(id, destination, expected)?).await?;
-        if identify(destination, expected.bytes).await? != *expected {
-            return Err(Failure::Integrity);
-        }
-        Ok(())
+        confirm(destination, expected).await
     }
 
     pub async fn publish(
@@ -341,6 +332,28 @@ impl Destination {
     }
 }
 
+fn folders(directory: &str) -> Vec<(&str, &str)> {
+    directory
+        .split('/')
+        .scan(0_usize, |start, name| {
+            let container = directory
+                .get(..start.saturating_sub(1))
+                .filter(|container| !container.is_empty())
+                .unwrap_or("/");
+            *start += name.len() + 1;
+            Some((container, name))
+        })
+        .collect()
+}
+
+async fn confirm(copy: &Path, expected: &Identity) -> Result<(), Failure> {
+    if identify(copy, expected.bytes).await? == *expected {
+        Ok(())
+    } else {
+        Err(Failure::Integrity)
+    }
+}
+
 async fn limited_output(reader: impl AsyncRead + Unpin) -> Result<Vec<u8>, Failure> {
     let mut bytes = Vec::new();
     reader
@@ -357,6 +370,125 @@ async fn limited_output(reader: impl AsyncRead + Unpin) -> Result<Vec<u8>, Failu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn destination(directory: &str) -> Destination {
+        Destination::new(
+            "nas.invalid".into(),
+            "home".into(),
+            directory.into(),
+            445,
+            "recorder".into(),
+            "test".into(),
+            1024,
+        )
+        .unwrap()
+    }
+
+    async fn answer(script: &str) -> Result<(), Failure> {
+        let mut command = Command::new("/bin/sh");
+        command
+            .args(["-c", script])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        destination("calls").run(command).await
+    }
+
+    #[tokio::test]
+    async fn a_transfer_succeeds_when_the_client_reads_the_password_and_reports_no_failure() {
+        assert!(
+            answer("IFS= read -r password && test \"$password\" = test")
+                .await
+                .is_ok()
+        );
+        assert!(matches!(
+            answer("IFS= read -r password && test \"$password\" = other").await,
+            Err(Failure::Unavailable)
+        ));
+    }
+
+    #[tokio::test]
+    async fn each_server_answer_has_its_own_failure() {
+        for stream in [1, 2] {
+            for status in [0, 1] {
+                let report = |code: &str| {
+                    let script = format!("cat >/dev/null; echo {code} >&{stream}; exit {status}");
+                    async move { answer(&script).await }
+                };
+                for code in [
+                    "NT_STATUS_OBJECT_NAME_NOT_FOUND",
+                    "NT_STATUS_OBJECT_PATH_NOT_FOUND",
+                    "NT_STATUS_NO_SUCH_FILE",
+                ] {
+                    assert!(
+                        matches!(report(code).await, Err(Failure::Missing)),
+                        "{code} {stream} {status}"
+                    );
+                }
+                assert!(matches!(
+                    report("NT_STATUS_OBJECT_NAME_COLLISION").await,
+                    Err(Failure::Exists)
+                ));
+                assert!(matches!(
+                    report("NT_STATUS_DISK_FULL").await,
+                    Err(Failure::Capacity)
+                ));
+                assert!(matches!(
+                    report("NT_STATUS_LOGON_FAILURE").await,
+                    Err(Failure::Unavailable)
+                ));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn every_operation_reports_an_unreachable_server() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("audio.wav");
+        let readback = directory.path().join("readback.wav");
+        tokio::fs::write(&source, b"audio").await.unwrap();
+        tokio::fs::write(&readback, b"audio").await.unwrap();
+        let identity = identify(&source, 5).await.unwrap();
+        let destination = destination("telephone/recordings");
+        let id = Uuid::nil();
+        for outcome in [
+            destination.ensure_directory().await,
+            destination.fetch(id, &readback, &identity).await,
+            destination.publish(id, &source, &readback, &identity).await,
+            destination.delete(id).await,
+        ] {
+            assert!(matches!(outcome, Err(Failure::Unavailable)), "{outcome:?}");
+        }
+    }
+
+    #[test]
+    fn each_folder_is_created_inside_the_previous_one() {
+        assert_eq!(folders("calls"), [("/", "calls")]);
+        assert_eq!(
+            folders("telephone/recordings/2026"),
+            [
+                ("/", "telephone"),
+                ("telephone", "recordings"),
+                ("telephone/recordings", "2026"),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_retrieved_copy_must_match_the_archived_audio() {
+        let directory = tempfile::tempdir().unwrap();
+        let copy = directory.path().join("audio.wav");
+        tokio::fs::write(&copy, b"audio").await.unwrap();
+        let archived = identify(&copy, 5).await.unwrap();
+        assert!(confirm(&copy, &archived).await.is_ok());
+        tokio::fs::write(&copy, b"other").await.unwrap();
+        assert!(matches!(
+            confirm(&copy, &archived).await,
+            Err(Failure::Integrity)
+        ));
+    }
+
     #[test]
     fn usernames_preserve_spaces_and_domain_separators_within_the_byte_limit() {
         for value in [
@@ -505,6 +637,13 @@ mod tests {
             .map(|arg| arg.to_str().unwrap().to_owned())
             .collect::<Vec<_>>();
         assert!(arguments.contains(&"--fsize=964096:964096".to_owned()));
+        let largest = Identity::parse(115_204_096, &"0".repeat(64)).unwrap();
+        assert_eq!(largest.bytes, MAX_ARCHIVED_BYTES);
+        assert!(
+            destination
+                .retrieval(Uuid::nil(), Path::new("/tmp/readback.wav"), &largest)
+                .is_ok()
+        );
         let oversized = Identity::parse(MAX_ARCHIVED_BYTES + 1, &"0".repeat(64)).unwrap();
         assert!(
             destination

@@ -9,6 +9,7 @@ Changing an implementation, harness, verification recipe, or relevant build inpu
 A retained receipt applies only to its recorded sources.
 
 The manual [hosted workflow](../.github/workflows/software-assurance.yml) runs the same complete inventory across native AMD64 verification and native ARM64 runtime jobs on one commit.
+A native test compares the workflow with the `release-check` command and refuses a missing or repeated check.
 The runtime job downloads the verification reports and applies the existing evidence gate to their source identities and artifact hashes.
 Deployment backups stay on the runtime runner.
 The transferred verification reports expire after one day.
@@ -212,6 +213,11 @@ The container deadline is only a resource stop condition.
 
 `just mutants` selects every production Rust file in the core and excludes only the proof harness file.
 The gate requires every generated mutant to trigger a test failure or a compilation refusal, with both categories retained in the report.
+`just mutants` then runs `just plugin-mutants`, which changes every decision of the archive, notification, and phonebook plugins and runs their native tests.
+Both Rust campaigns refuse a report that lacks a caught change in a named source.
+The tool leaves macro arguments unchanged, so an `ensure!` condition needs its own accepted and refused cases.
+The AI reception plugin and the telephone server have no mutation campaign.
+Their native fault tests and the real service rehearsals remain their only challenge.
 `just web-mutants` uses Stryker on the frontend's pure timeline reducer and recording duration and capacity conversion functions.
 It uses per-test coverage and the pinned TypeScript checker.
 The TypeScript mutation result covers those selected functions.
