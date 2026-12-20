@@ -96,13 +96,18 @@ fn collect(
     }
     Ok(())
 }
+/// Lists the digest of each file below a directory.
+pub fn inventory(root: &Path, kind: Kind) -> anyhow::Result<BTreeMap<String, String>> {
+    let mut files = BTreeMap::new();
+    collect(root, root, kind, &mut files)?;
+    Ok(files)
+}
 pub fn seal(root: &Path, kind: Kind) -> anyhow::Result<()> {
     anyhow::ensure!(
         !std::fs::symlink_metadata(root)?.file_type().is_symlink(),
         "bundle root cannot be a symlink"
     );
-    let mut files = BTreeMap::new();
-    collect(root, root, kind, &mut files)?;
+    let files = inventory(root, kind)?;
     anyhow::ensure!(!files.is_empty(), "bundle inventory cannot be empty");
     let manifest = Manifest {
         schema: 1,
@@ -129,8 +134,7 @@ pub fn verify(root: &Path, kind: Kind) -> anyhow::Result<Manifest> {
         manifest.schema == 1 && manifest.format == kind && !manifest.files.is_empty(),
         "unsupported bundle contract"
     );
-    let mut actual = BTreeMap::new();
-    collect(root, root, kind, &mut actual)?;
+    let actual = inventory(root, kind)?;
     for name in manifest.files.keys() {
         path(root, name, kind)?;
     }
