@@ -8,9 +8,10 @@ use std::{
 const PASSWORD: &str = "gatewayAuthenticationFixture";
 pub(super) const ARI_PASSWORD: &str = "ariAuthenticationFixture";
 const CALLER: &str = "0312345678";
-// The gateway ends an answered call when no ACK arrives within 64 times the first retransmission delay.
+// The gateway gives up an unanswered message after 64 times the first retransmission delay.
 const ACKNOWLEDGMENT_WAIT: Duration = Duration::from_secs(32);
 const TALK: Duration = Duration::from_secs(35);
+const HANGUP: Duration = Duration::from_secs(2);
 /// The number that the handset dials on the telephone line.
 pub const OUTSIDE: &str = "0398765432";
 // A route of the installation names the calls from the telephone line.
@@ -340,7 +341,7 @@ fn connect(
         Duration::from_secs(1),
         || Ok(()),
     )?);
-    gateway.await_empty()?;
+    gateway.await_empty(HANGUP)?;
     let snapshot = directory.join("connected-channels.txt");
     let mut connected: Option<(Instant, Instant)> = None;
     artifacts.extend(converse(network, "connected", "fxo", TALK, || {
@@ -365,7 +366,7 @@ fn connect(
         "the call ended while the gateway could still wait for an acknowledgment"
     );
     artifacts.push(snapshot);
-    gateway.await_empty()?;
+    gateway.await_empty(HANGUP)?;
     gateway.remove()?;
     Ok(artifacts)
 }
@@ -385,6 +386,8 @@ fn reconnect(network: &PrivateNetwork, image: &str) -> anyhow::Result<Vec<PathBu
     gateway.await_call()?;
     gateway.interrupt(network)?;
     waiting.abandon()?;
+    // Neither phone answers again, so the gateway gives up the ringing by itself.
+    gateway.await_empty(ACKNOWLEDGMENT_WAIT + HANGUP)?;
     let talk = Duration::from_secs(1);
     artifacts.extend(converse(network, "served", "fxo", talk, || Ok(()))?);
     gateway.remove()?;

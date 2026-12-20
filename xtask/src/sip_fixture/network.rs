@@ -281,8 +281,8 @@ impl Gateway {
         Ok(String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned())
     }
 
-    pub(super) fn await_empty(&self) -> anyhow::Result<()> {
-        let deadline = Instant::now() + Duration::from_secs(2);
+    pub(super) fn await_empty(&self, limit: Duration) -> anyhow::Result<()> {
+        let deadline = Instant::now() + limit;
         while !self.channels()?.as_array().is_some_and(Vec::is_empty) {
             ensure!(
                 Instant::now() < deadline,
