@@ -18,6 +18,23 @@ fn phones_reach(address: IpAddr, lab: bool) -> bool {
         && address != IpAddr::V4(Ipv4Addr::BROADCAST)
 }
 
+/// Writes the settings of the gateway that offers its calls to the telephone server.
+pub fn call_settings(config: &Configuration<'_>) -> anyhow::Result<String> {
+    crate::asterisk::validate_credentials(config)?;
+    ensure!(
+        phones_reach(config.address, config.lab),
+        "the gateway needs an address that phones can reach"
+    );
+    Ok(format!(
+        r#"sip = "{listener}"
+http = "127.0.0.1:8088"
+audio_ports = {{ first = 10000, last = 10099 }}
+
+"#,
+        listener = SocketAddr::new(config.address, SIP_PORT),
+    ))
+}
+
 pub fn render(config: &Configuration<'_>) -> anyhow::Result<BTreeMap<String, String>> {
     crate::asterisk::validate_credentials(config)?;
     ensure!(
