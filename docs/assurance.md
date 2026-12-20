@@ -152,7 +152,7 @@ The fixture contract also accepts exactly 4096 bytes and rejects truncated, ambi
 The fixture results establish the behavior of the shared test helper.
 
 Browser audio checks compare a known signal with a different frequency and an absolute power floor.
-The fixtures use a 400 Hz browser microphone, a 500 Hz virtual caller, and 1000 Hz mock read aloud audio.
+The fixtures use a 400 Hz browser microphone and a 500 Hz virtual caller.
 The browser test checks the saved recording for the corresponding signals after capture completes.
 The 730 Hz comparison is a null measurement, not a speech classifier.
 Independent unit tests reject silence, an unrelated frequency, and insufficient samples.
@@ -162,7 +162,7 @@ Outgoing Real-time Transport Protocol (RTP) echo must contain that tone before m
 A fixture with natural silent intervals would weaken the absence measurement.
 The waveform regression requires every microphone sample to keep its amplitude throughout the fixture.
 
-The browser inventory also covers settings validation and persistence, number-rule precedence, manual answering, voicemail completion, recording playback and seeking, transcript retry, confirmed deletion, and command refusal.
+The browser inventory also covers settings validation and persistence, number-rule precedence, manual answering, recording playback and seeking, transcript retry, confirmed deletion, and command refusal.
 Tests of server-sent events interrupt browser networking while independent API requests complete and delete calls, then require a fresh convergent history without duplicates.
 Session Initiation Protocol (SIP) tests close a proxied live signaling connection, reconnect explicitly, and answer another incoming call.
 [Playwright's offline emulation](https://github.com/microsoft/playwright/blob/v1.64.1/docs/src/api/class-browsercontext.md) leaves established WebRTC media unaffected.
