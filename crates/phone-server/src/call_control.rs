@@ -503,7 +503,8 @@ impl Actor {
 
     async fn offer(&mut self, offered: CallSnapshot) -> Result<(), Failure> {
         let id = parse(offered.id.as_str())?;
-        if self.active.is_some() {
+        let active = self.active.as_ref();
+        if active.is_some_and(|active| self.live.contains(&active.call.id)) {
             return self.hang_up(id).await;
         }
         let dialed = [HANDSET, BROWSER].contains(&offered.from.as_str());
@@ -515,7 +516,8 @@ impl Actor {
             ("anonymous".into(), "inbound")
         };
         let blocked = !dialed && self.blocks(&number).await?;
-        if self.maintenance {
+        // An ended call can still wait for the history after it freed the line.
+        if self.maintenance || self.active.is_some() {
             let destination = if dialed { &number } else { HANDSET };
             return if blocked {
                 self.hang_up(id).await

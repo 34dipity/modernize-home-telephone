@@ -594,6 +594,25 @@ async fn a_refused_hangup_is_repeated_until_the_line_is_free() {
 }
 
 #[tokio::test]
+async fn an_unsaved_end_never_silences_the_next_call() {
+    let mut home = Home::start().await;
+    let id = home.connected(LINE).await;
+    let database = home.directory.path().join("phone.sqlite");
+    let other = rusqlite::Connection::open(database).unwrap();
+    other
+        .execute_batch("CREATE TRIGGER refuse BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        .unwrap();
+    let refused = home.control.command(id, Command::Hangup).await;
+    assert!(refused.is_err(), "{refused:?}");
+    let next = home.offer(LINE, NUMBER);
+    home.gateway.wait_choice(next).await;
+    assert_eq!(home.gateway.choices(next), [HANDSET]);
+    assert!(home.gateway.live(next), "the caller lost the connection");
+    other.execute_batch("DROP TRIGGER refuse").unwrap();
+    assert_eq!(home.next("ended").await.id, id);
+}
+
+#[tokio::test]
 async fn a_hangup_frees_the_line_while_the_history_is_locked() {
     let mut home = Home::start().await;
     let id = home.connected(LINE).await;
