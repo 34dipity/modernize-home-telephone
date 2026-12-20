@@ -250,12 +250,13 @@ pub fn prepare_calls(installation: &Path) -> anyhow::Result<()> {
             "a custom config/rusterisk/{name} needs explicit settings in config/gateway/rusterisk.toml"
         );
     }
-    let settings = call_settings(&input)?;
-    write_as(
-        &directory,
-        "gateway",
-        &BTreeMap::from([("rusterisk.toml".into(), settings)]),
-    )
+    write_calls(&directory, &input)
+}
+
+/// Writes the settings of the call API into the configuration of an installation.
+pub fn write_calls(directory: &Path, config: &Configuration<'_>) -> anyhow::Result<()> {
+    let files = BTreeMap::from([("rusterisk.toml".into(), call_settings(config)?)]);
+    write_as(directory, "gateway", &files)
 }
 
 /// Reads the address, the credentials, and the mode that an installation keeps across gateways.
