@@ -87,11 +87,20 @@ fn packages_require_the_binary_images_and_matching_corresponding_sources_before_
 }
 
 #[test]
-fn package_builds_isolate_compiled_artifacts_between_source_revisions() {
-    for recipe in [
-        include_str!("../../deploy/app/Dockerfile"),
-        include_str!("../../deploy/rusterisk/Dockerfile"),
-    ] {
+fn every_image_compiles_the_sources_of_its_own_checkout() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let sources = xtask::package::source_files(&root).unwrap();
+    let recipes: Vec<_> = sources
+        .keys()
+        .filter(|path| {
+            let name = path.rsplit('/').next().unwrap_or_default();
+            name.starts_with("Dockerfile")
+        })
+        .collect();
+    assert!(recipes.iter().any(|path| path.starts_with("deploy/")));
+    assert!(recipes.iter().any(|path| path.starts_with("verification/")));
+    for path in recipes {
+        let recipe = std::fs::read_to_string(root.join(path)).unwrap();
         for mount in recipe
             .split_whitespace()
             .filter(|option| option.starts_with("--mount=type=cache,"))
@@ -100,7 +109,7 @@ fn package_builds_isolate_compiled_artifacts_between_source_revisions() {
                 !mount
                     .split(',')
                     .any(|field| matches!(field, "target=/build/target" | "target=/src/target")),
-                "workspace compilation used a shared target directory: {mount}"
+                "{path} shares compiled files between checkouts: {mount}"
             );
         }
     }

@@ -25,7 +25,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY xtask ./xtask
 ENV CARGO_BUILD_JOBS=2
-RUN --mount=type=cache,id=homephone-cargo-registry,sharing=locked,target=/usr/local/cargo/registry --mount=type=cache,id=homephone-rust-1.99.1-arm64,sharing=locked,target=/build/target cargo run --locked -p xtask -- assets --output /assets
+RUN --mount=type=cache,id=homephone-cargo-registry,sharing=locked,target=/usr/local/cargo/registry cargo run --locked -p xtask -- assets --output /assets
 
 FROM build AS source-archive
 RUN mkdir /corresponding-source && tar --create --gzip --file=/corresponding-source/asterisk.tar.gz --exclude='*.o' --exclude='*.a' --exclude='*.so' --exclude='*.so.*' --exclude='*.lo' --exclude='*.la' --exclude='.git' --directory=/usr/src asterisk

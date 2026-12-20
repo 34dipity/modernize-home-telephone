@@ -760,10 +760,10 @@ enforcement = "Explicit cleanup propagates failures, and the cleanup test verifi
 
 [[cases]]
 source = "xtask/tests/package_contract.rs"
-test = "package_builds_isolate_compiled_artifacts_between_source_revisions"
-invariant = "Package binaries match the source in their build context."
-previous_gap = "A shared Cargo target directory reused the Rusterisk call path when building the earlier Asterisk app."
-enforcement = "The build recipes keep workspace targets in source-specific Docker layers and cache registry downloads independently."
+test = "every_image_compiles_the_sources_of_its_own_checkout"
+invariant = "The binaries of each image match the source in its build context."
+previous_gap = "A shared Cargo target directory reused files of another checkout, and the first test read only the two packaged images."
+enforcement = "Every Dockerfile keeps workspace targets in source-specific Docker layers and caches registry downloads independently."
 
 [[cases]]
 source = "crates/phone-server/tests/call_control.rs"
