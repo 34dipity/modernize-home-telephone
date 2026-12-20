@@ -564,13 +564,15 @@ impl Actor {
         self.ring(kind).await
     }
 
+    /// Limits the ringing even while the history refuses it.
     async fn ring(&mut self, kind: &str) -> Result<(), Failure> {
-        self.transition(Action::Ring, kind).await?;
+        let saved = self.transition(Action::Ring, kind).await;
         let patience = Duration::from_secs(self.config.timers.ringing_seconds.into());
-        if let Some(active) = &mut self.active {
+        let active = self.active.as_mut();
+        if let Some(active) = active.filter(|active| active.call.phase == Phase::Ringing) {
             active.answer_by = Some(Instant::now() + patience);
         }
-        Ok(())
+        saved.map(drop)
     }
 
     async fn update(&mut self, changed: &CallSnapshot) -> Result<(), Failure> {

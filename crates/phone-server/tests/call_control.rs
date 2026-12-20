@@ -301,6 +301,22 @@ async fn an_unanswered_call_stops_ringing() {
 }
 
 #[tokio::test]
+async fn an_unsaved_ringing_still_has_its_limit() {
+    let mut home = Home::with(|config| config.timers.ringing_seconds = 1).await;
+    let database = home.directory.path().join("phone.sqlite");
+    let other = rusqlite::Connection::open(database).unwrap();
+    other
+        .execute_batch("CREATE TRIGGER refuse BEFORE UPDATE ON calls WHEN NEW.phase='\"ringing\"' BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        .unwrap();
+    let id = home.offer(LINE, NUMBER);
+    home.gateway.wait_choice(id).await;
+    let ended = home.next("ended").await;
+    assert_eq!(ended.reason.as_deref(), Some("no_answer"));
+    home.until("the phones keep ringing", |home| !home.gateway.live(id))
+        .await;
+}
+
+#[tokio::test]
 async fn an_answered_call_waits_for_its_audio_without_the_ringing_limit() {
     let mut home = Home::with(|config| config.timers.ringing_seconds = 1).await;
     let id = home.offer(LINE, NUMBER);
