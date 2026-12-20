@@ -375,12 +375,22 @@ impl Installation {
     }
     /// Enters maintenance, and keeps each new call away from the gateway that stops next.
     /// The server of an earlier release refuses calls during each maintenance.
+    /// A gateway that already stopped has no call, although its server can never prove that.
     pub fn refuse_calls(&self) -> anyhow::Result<()> {
-        self.serve(if self.release.schema == CALL_RELEASE_SCHEMA {
+        let refused = self.serve(if self.release.schema == CALL_RELEASE_SCHEMA {
             Operation::RefuseCalls
         } else {
             Operation::Quiesce
-        })
+        });
+        if refused.is_err() && !self.gateway_runs()? {
+            return Ok(());
+        }
+        refused
+    }
+    fn gateway_runs(&self) -> anyhow::Result<bool> {
+        let (_, gateway) = self.names();
+        let gateway = self.container(&gateway)?;
+        Ok(gateway.is_some_and(|gateway| gateway["State"]["Running"] == true))
     }
     pub fn maintenance(&self, enabled: bool) -> anyhow::Result<()> {
         self.serve(if enabled {
