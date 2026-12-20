@@ -248,3 +248,16 @@ async fn an_unanswered_call_stops_ringing() {
             .await;
     }
 }
+
+use phone_server::model::Command;
+
+#[tokio::test]
+async fn a_hangup_from_the_console_ends_the_call_everywhere() {
+    let mut home = Home::start().await;
+    let id = home.connected(LINE).await;
+    let ended = home.control.command(id, Command::Hangup).await.unwrap();
+    assert_eq!(ended.phase, Phase::Ended);
+    assert_eq!(ended.reason.as_deref(), Some("local_hangup"));
+    assert!(!home.gateway.live(id));
+    assert_eq!(home.stored(id).await, Some(ended));
+}

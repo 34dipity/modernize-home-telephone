@@ -7,7 +7,7 @@ use crate::{
     config::{Config, valid_number},
     controller::{Failure, now},
     directory::caller_label,
-    model::{Call, Event},
+    model::{Call, Command, Event, Phase},
     store::Store,
 };
 use phone_core::{
@@ -18,7 +18,7 @@ use phone_core::{
 use rusterisk_client::{CallEvent, CallSnapshot, CallState};
 use std::{sync::Arc, time::Duration};
 use tokio::{
-    sync::{broadcast, mpsc, watch},
+    sync::{broadcast, mpsc, oneshot, watch},
     time::Instant,
 };
 use tokio_util::sync::CancellationToken;
@@ -27,6 +27,11 @@ use uuid::Uuid;
 enum Request {
     Event(CallEvent),
     Lost,
+    Command {
+        id: Uuid,
+        command: Command,
+        reply: oneshot::Sender<Result<Call, Failure>>,
+    },
 }
 
 struct Interface {
@@ -76,6 +81,14 @@ impl Control {
 
     pub fn ready(&self) -> bool {
         *self.inner.ready.borrow() && !self.inner.sender.is_closed()
+    }
+
+    pub async fn command(&self, id: Uuid, command: Command) -> Result<Call, Failure> {
+        let (reply, result) = oneshot::channel();
+        let request = Request::Command { id, command, reply };
+        let sent = self.inner.sender.send(request).await;
+        sent.map_err(|_| Failure::Unavailable)?;
+        result.await.map_err(|_| Failure::Unavailable)?
     }
 
     pub async fn wait_ready(&self) -> anyhow::Result<()> {
@@ -129,8 +142,26 @@ impl Actor {
                 Some(Request::Lost) => {
                     self.ready.send_replace(false);
                 }
+                Some(Request::Command { id, command, reply }) => {
+                    let _ = reply.send(self.command(id, command).await);
+                }
                 None => break,
             }
+        }
+    }
+
+    async fn command(&mut self, id: Uuid, command: Command) -> Result<Call, Failure> {
+        let active = self.active.as_ref().ok_or(Failure::NotFound)?;
+        if active.call.id != id || active.call.phase == Phase::Ended {
+            return Err(Failure::NotFound);
+        }
+        match command {
+            Command::Hangup => self.end("local_hangup").await,
+            Command::Answer
+            | Command::Takeover
+            | Command::Hold
+            | Command::Resume
+            | Command::Dtmf { .. } => Err(Failure::InvalidTransition),
         }
     }
 
@@ -139,7 +170,7 @@ impl Actor {
     }
 
     async fn expire(&mut self) -> Result<(), Failure> {
-        self.end("no_answer").await
+        self.end("no_answer").await.map(drop)
     }
 
     async fn event(&mut self, event: CallEvent) -> Result<(), Failure> {
@@ -181,7 +212,7 @@ impl Actor {
         self.publish(&call, "incoming").await?;
         self.active = Some(Active::offered(call));
         if route_with_optional_reception(rule.into(), false) == Route::End {
-            return self.end("number_blocked").await;
+            return self.end("number_blocked").await.map(drop);
         }
         self.gateway.choose(id, EVERY_PHONE).await?;
         self.ring("ringing").await
@@ -224,11 +255,11 @@ impl Actor {
     }
 
     /// Ends the call in the gateway after its end entered the history.
-    async fn end(&mut self, reason: &str) -> Result<(), Failure> {
+    async fn end(&mut self, reason: &str) -> Result<Call, Failure> {
         let ended = self.finish(reason).await?;
         self.gateway.end(ended.id).await?;
         self.active = None;
-        Ok(())
+        Ok(ended)
     }
 
     async fn finish(&mut self, reason: &str) -> Result<Call, Failure> {
