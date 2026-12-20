@@ -63,8 +63,10 @@ fn digest(value: &str) -> bool {
 }
 pub fn compatible(release: &Release, architecture: &str) -> anyhow::Result<()> {
     ensure!(
-        matches!(release.schema, 1 | RUSTERISK_RELEASE_SCHEMA)
-            && release.architecture == "arm64"
+        matches!(
+            release.schema,
+            1 | RUSTERISK_RELEASE_SCHEMA | CALL_RELEASE_SCHEMA
+        ) && release.architecture == "arm64"
             && architecture == "arm64",
         "deployment requires a Linux ARM64 package"
     );
