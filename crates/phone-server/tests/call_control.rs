@@ -198,3 +198,41 @@ async fn the_call_connects_after_both_people_can_talk() {
     let kinds: Vec<_> = events.iter().map(|event| event.kind.as_str()).collect();
     assert_eq!(kinds, ["incoming", "ringing", "connected"]);
 }
+
+impl Home {
+    async fn connected(&mut self, from: &str) -> Uuid {
+        let id = self.offer(from, NUMBER);
+        self.gateway.wait_choice(id).await;
+        self.gateway.update(id, "connected");
+        assert_eq!(self.next("connected").await.id, id);
+        id
+    }
+
+    async fn stored(&self, id: Uuid) -> Option<Call> {
+        self.control.store.get(id).await.unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_person_who_leaves_ends_the_call() {
+    // A repeated announcement of the conversation adds nothing to the history.
+    for talking in [false, true] {
+        let mut home = Home::start().await;
+        let id = if talking {
+            let id = home.connected(LINE).await;
+            home.gateway.update(id, "connected");
+            id
+        } else {
+            let id = home.offer(LINE, NUMBER);
+            home.gateway.wait_choice(id).await;
+            id
+        };
+        home.gateway.update(id, "ended");
+        let ended = home.next("ended").await;
+        assert_eq!(ended.reason.as_deref(), Some("remote_hangup"));
+        assert!(ended.ended_at.is_some());
+        assert_eq!(home.stored(id).await, Some(ended), "talking={talking}");
+        let events = home.control.store.events_after(0).await.unwrap();
+        assert_eq!(events.len(), if talking { 4 } else { 3 });
+    }
+}

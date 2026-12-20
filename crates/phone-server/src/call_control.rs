@@ -137,7 +137,8 @@ impl Actor {
             self.publish(&call, "incoming").await?;
             self.active = Some(Active { call });
             self.gateway.choose(id, &offered.number).await?;
-            return self.transition(Action::Ring, "dialing").await;
+            self.transition(Action::Ring, "dialing").await?;
+            return Ok(());
         }
         let caller = if valid_number(&offered.caller) {
             offered.caller
@@ -157,7 +158,8 @@ impl Actor {
             return self.end("number_blocked").await;
         }
         self.gateway.choose(id, EVERY_PHONE).await?;
-        self.transition(Action::Ring, "ringing").await
+        self.transition(Action::Ring, "ringing").await?;
+        Ok(())
     }
 
     async fn update(&mut self, changed: &CallSnapshot) -> Result<(), Failure> {
@@ -170,36 +172,47 @@ impl Actor {
             return Ok(());
         }
         match changed.state {
-            CallState::Connected => self.transition(Action::Connect, "connected").await,
+            CallState::Connected => {
+                self.transition(Action::Connect, "connected").await?;
+                Ok(())
+            }
+            CallState::Ended | CallState::Interrupted => {
+                self.finish("remote_hangup").await?;
+                self.active = None;
+                Ok(())
+            }
             CallState::AwaitingDestination
             | CallState::Calling
             | CallState::Routing
             | CallState::Ringing
-            | CallState::Answered
-            | CallState::Ended
-            | CallState::Interrupted => Ok(()),
+            | CallState::Answered => Ok(()),
         }
     }
 
+    /// Ends the call in the gateway after its end entered the history.
     async fn end(&mut self, reason: &str) -> Result<(), Failure> {
-        let active = self.active.as_mut().ok_or(Failure::NotFound)?;
-        active.call.ended_at = Some(now());
-        active.call.reason = Some(reason.into());
-        let id = active.call.id;
-        self.transition(Action::End, "ended").await?;
-        self.gateway.end(id).await?;
+        let ended = self.finish(reason).await?;
+        self.gateway.end(ended.id).await?;
         self.active = None;
         Ok(())
     }
 
-    async fn transition(&mut self, action: Action, kind: &str) -> Result<(), Failure> {
+    async fn finish(&mut self, reason: &str) -> Result<Call, Failure> {
+        let active = self.active.as_mut().ok_or(Failure::NotFound)?;
+        active.call.ended_at = Some(now());
+        active.call.reason = Some(reason.into());
+        self.transition(Action::End, "ended").await
+    }
+
+    async fn transition(&mut self, action: Action, kind: &str) -> Result<Call, Failure> {
         let active = self.active.as_mut().ok_or(Failure::NotFound)?;
         let phase = phone_core::Phase::from(active.call.phase)
             .apply(action)
             .map_err(|_| Failure::InvalidTransition)?;
         active.call.phase = phase.into();
         let call = active.call.clone();
-        self.publish(&call, kind).await
+        self.publish(&call, kind).await?;
+        Ok(call)
     }
 
     async fn publish(&self, call: &Call, kind: &str) -> Result<(), Failure> {
