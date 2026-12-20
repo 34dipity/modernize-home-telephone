@@ -10,7 +10,11 @@ use crate::{
     model::{Call, Event},
     store::Store,
 };
-use phone_core::{Action, Route, home::EVERY_PHONE, plugins::route_with_optional_reception};
+use phone_core::{
+    Action, Route,
+    home::{BROWSER, EVERY_PHONE, HANDSET},
+    plugins::route_with_optional_reception,
+};
 use rusterisk_client::{CallEvent, CallSnapshot};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::{broadcast, mpsc, watch};
@@ -126,6 +130,16 @@ impl Actor {
 
     async fn offer(&mut self, offered: CallSnapshot) -> Result<(), Failure> {
         let id = identity(&offered)?;
+        if [HANDSET, BROWSER].contains(&offered.from.as_str()) {
+            let call = Call {
+                id,
+                ..Call::offered(offered.number.clone(), "outbound".into(), now())
+            };
+            self.publish(&call, "incoming").await?;
+            self.active = Some(Active { call });
+            self.gateway.choose(id, &offered.number).await?;
+            return self.transition(Action::Ring, "dialing").await;
+        }
         let caller = if valid_number(&offered.caller) {
             offered.caller
         } else {

@@ -170,3 +170,17 @@ async fn the_directory_names_an_outside_caller() {
         offered.caller_label
     );
 }
+
+const HANDSET: &str = "201";
+
+#[tokio::test]
+async fn a_phone_reaches_the_number_that_it_dialed() {
+    let mut home = Home::start().await;
+    let id = home.offer(HANDSET, NUMBER);
+    let offered = home.next("incoming").await;
+    assert_eq!(offered.direction, "outbound");
+    assert_eq!(offered.caller, NUMBER);
+    assert_eq!(offered.caller_label, None);
+    assert_eq!(home.next("dialing").await.phase, Phase::Ringing);
+    assert_eq!(home.gateway.choices(id), [NUMBER]);
+}
