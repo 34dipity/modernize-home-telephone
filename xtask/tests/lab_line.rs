@@ -88,13 +88,15 @@ fn an_unclear_request_places_no_call() {
         "POST /calls/x/1/1",
         "POST /calls/1/-1/1",
         "POST /other/1/1/1",
+        "POST /stop",
+        "POST /stop/1",
     ];
     let mut calls = 0;
     let statuses = requested(&requests, |_| {
         calls += 1;
         Ok(())
     });
-    assert_eq!(statuses, ["HTTP/1.1 400 Bad Request"; 6]);
+    assert_eq!(statuses, ["HTTP/1.1 400 Bad Request"; 8]);
     assert_eq!(calls, 0);
 }
 
