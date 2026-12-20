@@ -48,6 +48,7 @@ struct Interface {
     sender: mpsc::Sender<Request>,
     ready: watch::Receiver<bool>,
     stop: CancellationToken,
+    stopped: CancellationToken,
 }
 impl Drop for Interface {
     fn drop(&mut self) {
@@ -68,6 +69,7 @@ impl Control {
         let (sender, receiver) = mpsc::channel(REQUEST_CAPACITY);
         let (ready, readiness) = watch::channel(false);
         let stop = CancellationToken::new();
+        let stopped = CancellationToken::new();
         let control = Self {
             events: store.events.clone(),
             store,
@@ -75,6 +77,7 @@ impl Control {
                 sender: sender.clone(),
                 ready: readiness,
                 stop: stop.clone(),
+                stopped: stopped.clone(),
             }),
         };
         let actor = Actor {
@@ -84,7 +87,11 @@ impl Control {
             ready,
             active: None,
         };
-        tokio::spawn(actor.run(receiver, stop.clone()));
+        let running = actor.run(receiver, stop.clone());
+        tokio::spawn(async move {
+            running.await;
+            stopped.cancel();
+        });
         tokio::spawn(follow(gateway, sender, stop));
         control
     }
@@ -111,6 +118,12 @@ impl Control {
             .await;
         sent.map_err(|_| Failure::Unavailable)?;
         result.await.map_err(|_| Failure::Unavailable)?
+    }
+
+    /// Stops following the calls, and leaves them to the gateway.
+    pub async fn shutdown(&self) {
+        self.inner.stop.cancel();
+        self.inner.stopped.cancelled().await;
     }
 
     pub async fn wait_ready(&self) -> anyhow::Result<()> {

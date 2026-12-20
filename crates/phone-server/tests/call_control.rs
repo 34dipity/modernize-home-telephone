@@ -543,3 +543,16 @@ async fn a_lost_stream_never_hides_a_refused_hangup() {
     let next = home.offer(LINE, NUMBER);
     assert_eq!(home.next("ringing").await.id, next);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shutdown_releases_the_database_before_returning() {
+    let gateway = Gateway::start().await;
+    let directory = tempfile::tempdir().unwrap();
+    for _ in 0..32 {
+        let control = connect(&gateway, directory.path(), |_| {}).await;
+        control.shutdown().await;
+        drop(control);
+        let database = directory.path().join("phone.sqlite");
+        drop(Store::open(&database).await.unwrap());
+    }
+}
