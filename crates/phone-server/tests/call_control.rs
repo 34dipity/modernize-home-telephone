@@ -157,27 +157,69 @@ async fn a_caller_without_a_number_stays_anonymous() {
 }
 
 #[cfg(feature = "plugin-phonebook")]
+const LISTED: &str = "さくら病院（病院・診療所）";
+
+#[cfg(feature = "plugin-phonebook")]
+fn install_directory(data: &Path) {
+    let dialed = phone_core::DialNumber::parse(b"0775511234").unwrap();
+    let number = phone_core::directory::NationalNumber::from_dial(dialed).unwrap();
+    let entries = [(number, LISTED.into())];
+    let [source, revision] = ["1", "2"].map(|digit| digit.repeat(64));
+    phone_plugin_phonebook::install(data, &source, &revision, 1, &entries).unwrap();
+}
+
+#[cfg(feature = "plugin-phonebook")]
+impl Home {
+    async fn unlabeled(&mut self, directory: &str) {
+        let started = std::time::Instant::now();
+        let id = self.offer(LINE, "0775511234");
+        assert_eq!(
+            self.next("incoming").await.caller_label,
+            None,
+            "{directory}"
+        );
+        assert_eq!(self.next("ringing").await.id, id);
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_millis(900),
+            "{directory}: {elapsed:?}"
+        );
+        self.control
+            .command(id, phone_server::model::Command::Hangup)
+            .await
+            .unwrap();
+    }
+}
+
+#[cfg(feature = "plugin-phonebook")]
 #[tokio::test]
 async fn the_directory_names_an_outside_caller() {
     let mut home = Home::start().await;
-    let label = "さくら病院（病院・診療所）";
-    let dialed = phone_core::DialNumber::parse(b"0775511234").unwrap();
-    let number = phone_core::directory::NationalNumber::from_dial(dialed).unwrap();
-    phone_plugin_phonebook::install(
-        home.directory.path(),
-        &"1".repeat(64),
-        &"2".repeat(64),
-        1,
-        &[(number, label.into())],
-    )
-    .unwrap();
+    install_directory(home.directory.path());
     home.offer(LINE, "+81775511234");
     let offered = home.next("incoming").await;
-    assert_eq!(offered.caller_label.as_deref(), Some(label));
+    assert_eq!(offered.caller_label.as_deref(), Some(LISTED));
     assert_eq!(
         home.next("ringing").await.caller_label,
         offered.caller_label
     );
+}
+
+#[cfg(feature = "plugin-phonebook")]
+#[tokio::test]
+async fn a_directory_that_cannot_answer_never_delays_the_ringing() {
+    let mut home = Home::start().await;
+    let index = home
+        .directory
+        .path()
+        .join(phone_plugin_phonebook::INDEX_FILE);
+    std::fs::write(&index, b"not a database").unwrap();
+    home.unlabeled("damaged").await;
+    std::fs::remove_file(&index).unwrap();
+    install_directory(home.directory.path());
+    let writer = rusqlite::Connection::open(&index).unwrap();
+    writer.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    home.unlabeled("locked").await;
 }
 
 const HANDSET: &str = "201";
