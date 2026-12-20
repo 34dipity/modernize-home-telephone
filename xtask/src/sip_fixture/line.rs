@@ -35,6 +35,12 @@ fn read(stream: &TcpStream, ending: &str) -> anyhow::Result<Request> {
     let mut request = httparse::Request::new(&mut headers);
     request.parse(&bytes)?;
     ensure!(request.method == Some("POST"), "a lab request uses POST");
+    // Browsers name the page in this header, and the test's own client sends none.
+    let page = |header: &httparse::Header<'_>| header.name.eq_ignore_ascii_case("origin");
+    ensure!(
+        !request.headers.iter().any(page),
+        "a web page can't place a lab call"
+    );
     let path = request.path.context("missing request path")?;
     if path == ending {
         return Ok(Request::Stop);

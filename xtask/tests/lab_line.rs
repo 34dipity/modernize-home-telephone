@@ -101,6 +101,19 @@ fn an_unclear_request_places_no_call() {
 }
 
 #[test]
+fn a_web_page_places_no_call() {
+    let mut calls = 0;
+    let requests = ["https://page.example", "http://localhost:8787", "null"]
+        .map(|origin| format!("POST /calls/1/1/1 HTTP/1.1\r\nOrigin: {origin}\r\nX-Rest:"));
+    let statuses = requested(&requests.each_ref().map(String::as_str), |_| {
+        calls += 1;
+        Ok(())
+    });
+    assert_eq!(statuses, ["HTTP/1.1 400 Bad Request"; 3]);
+    assert_eq!(calls, 0);
+}
+
+#[test]
 fn a_refused_call_reports_the_busy_line_and_keeps_serving() {
     let mut calls = 0;
     let statuses = requested(&["POST /calls/1/1/1", "POST /calls/2/1/1"], |_| {
