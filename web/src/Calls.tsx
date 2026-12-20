@@ -234,25 +234,6 @@ export function Calls({
 					)}
 				</article>
 			)}
-			{workspace.status?.mode === "lab" && (
-				<details className="lab">
-					<summary>仮想回線で試す</summary>
-					<p>外部の電話回線と有料APIを使わず、着信を確認できます。</p>
-					<form
-						onSubmit={(event: FormEvent): void => {
-							event.preventDefault();
-							void perform(() => phoneStore.labIncoming("human"));
-						}}
-					>
-						<button
-							type="submit"
-							disabled={busy || !!active || !workspace.status.gateway_ready}
-						>
-							仮想回線から着信させる
-						</button>
-					</form>
-				</details>
-			)}
 		</section>
 	);
 }

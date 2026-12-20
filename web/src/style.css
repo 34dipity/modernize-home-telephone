@@ -278,10 +278,6 @@
 		margin-top: 1rem;
 		font-weight: 650;
 	}
-	.lab {
-		border: 1px dashed #000;
-		padding: 1rem;
-	}
 	.skip {
 		position: absolute;
 		transform: translateY(-200%);
