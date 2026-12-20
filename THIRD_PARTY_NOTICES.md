@@ -29,12 +29,10 @@ The runtime images also contain Debian packages under their package-specific ter
 The optional Public Phonebook sync downloads directory data at run time, and each record keeps its source's reuse terms.
 The project distributes no directory data.
 
-The gateway builds [Rusterisk](https://github.com/P4suta/Rusterisk/tree/v0.1.0) from the digest-pinned source in `deploy/rusterisk/Dockerfile`.
-The archive at `gateway-source/rusterisk.tar.gz` includes the media transport, recording, and endpoint registration changes used in the build.
+The gateway builds [Rusterisk](https://github.com/P4suta/Rusterisk) from the digest-pinned source in `deploy/rusterisk/Dockerfile`.
+The archive at `gateway-source/rusterisk.tar.gz` is the unchanged source of the build.
 The image includes both Rusterisk licenses.
 The archive retains the upstream source notices.
-The gateway image includes `LICENSE-asterisk-core-ja-1.6.1` and `CREDITS-asterisk-core-ja-1.6.1` for Japanese Asterisk sounds under `/usr/share/licenses/asterisk-ja`.
-The voicemail announcement derives from the pinned Japanese sound archive.
 Generated lab tones come from the project's waveform generator.
 
 Source publication doesn't establish license completeness for a future binary or container release.
