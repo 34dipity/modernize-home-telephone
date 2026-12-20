@@ -236,10 +236,7 @@ impl Actor {
                     let _ = reply.send(self.command(id, command).await);
                 }
                 Some(Request::Maintenance { enabled, reply }) => {
-                    self.maintenance = enabled;
-                    let known = *self.initialized.borrow();
-                    self.open(known);
-                    let _ = reply.send(Ok(()));
+                    let _ = reply.send(self.maintain(enabled));
                 }
                 Some(Request::Deletable { id, reply }) => {
                     let _ = reply.send(self.deletable(id));
@@ -247,6 +244,16 @@ impl Actor {
                 None => break,
             }
         }
+    }
+
+    fn maintain(&mut self, enabled: bool) -> Result<(), Failure> {
+        if self.active.is_some() {
+            return Err(Failure::Busy);
+        }
+        self.maintenance = enabled;
+        let known = *self.initialized.borrow();
+        self.open(known);
+        Ok(())
     }
 
     fn deletable(&self, id: Uuid) -> Result<(), Failure> {

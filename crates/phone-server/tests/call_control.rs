@@ -717,3 +717,13 @@ async fn maintenance_lets_the_phones_ring_and_dial_without_a_history() {
     let next = home.offer(LINE, NUMBER);
     assert_eq!(home.next("ringing").await.id, next);
 }
+
+#[tokio::test]
+async fn maintenance_waits_for_the_end_of_the_call() {
+    let mut home = Home::start().await;
+    let id = home.connected(LINE).await;
+    let busy = home.control.maintenance(true).await;
+    assert!(matches!(busy, Err(Failure::Busy)), "{busy:?}");
+    home.control.command(id, Command::Hangup).await.unwrap();
+    home.control.maintenance(true).await.unwrap();
+}
