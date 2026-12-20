@@ -636,3 +636,21 @@ async fn a_restarted_server_notices_the_answer_that_it_missed() {
     assert_eq!(call.phase, Phase::Connected);
     assert_eq!(call.recording, Recording::Pending);
 }
+
+#[tokio::test]
+async fn a_restarted_server_limits_the_ringing_from_the_start_of_the_call() {
+    let mut home = Home::with(|config| config.timers.ringing_seconds = 2).await;
+    home.offer(LINE, NUMBER);
+    home.next("ringing").await;
+    home.control.shutdown().await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let restarted = std::time::Instant::now();
+    let mut home = home
+        .restart(|config| config.timers.ringing_seconds = 2)
+        .await;
+    home.until("the phones ring again", |home| home.gateway.idle())
+        .await;
+    assert!(restarted.elapsed() < Duration::from_millis(1500));
+    let next = home.offer(LINE, NUMBER);
+    assert_eq!(home.next("ringing").await.id, next);
+}

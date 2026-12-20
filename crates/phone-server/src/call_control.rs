@@ -148,6 +148,17 @@ enum Due {
 }
 
 impl Active {
+    /// Keeps the call of an earlier run, whose limits count from its start.
+    fn adopted(call: Call, config: &Config) -> Self {
+        let started = Duration::from_secs(now().saturating_sub(call.started_at));
+        let patience = Duration::from_secs(config.timers.ringing_seconds.into());
+        let until = |limit: Duration| Instant::now() + limit.saturating_sub(started);
+        Self {
+            answer_by: (call.phase == Phase::Ringing).then(|| until(patience)),
+            ..Self::offered(call)
+        }
+    }
+
     fn offered(call: Call) -> Self {
         Self {
             call,
@@ -350,7 +361,7 @@ impl Actor {
             self.store.recover(now()).await?;
             return Ok(());
         };
-        self.active = Some(Active::offered(call));
+        self.active = Some(Active::adopted(call, &self.config));
         self.resume().await
     }
 
