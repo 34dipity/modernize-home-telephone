@@ -9,7 +9,7 @@ use crate::{
     model::{Call, Event},
     store::Store,
 };
-use phone_core::{Action, home::EVERY_PHONE};
+use phone_core::{Action, Route, home::EVERY_PHONE, plugins::route_with_optional_reception};
 use rusterisk_client::{CallEvent, CallSnapshot};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::{broadcast, mpsc, watch};
@@ -127,10 +127,26 @@ impl Actor {
             id,
             ..Call::offered(offered.caller, "inbound".into(), now())
         };
+        let rules = self.store.settings().await?.rules;
+        let rule = rules.get(&call.caller).copied().unwrap_or_default();
         self.publish(&call, "incoming").await?;
         self.active = Some(Active { call });
+        if route_with_optional_reception(rule.into(), false) == Route::End {
+            return self.end("number_blocked").await;
+        }
         self.gateway.choose(id, EVERY_PHONE).await?;
         self.transition(Action::Ring, "ringing").await
+    }
+
+    async fn end(&mut self, reason: &str) -> Result<(), Failure> {
+        let active = self.active.as_mut().ok_or(Failure::NotFound)?;
+        active.call.ended_at = Some(now());
+        active.call.reason = Some(reason.into());
+        let id = active.call.id;
+        self.transition(Action::End, "ended").await?;
+        self.gateway.end(id).await?;
+        self.active = None;
+        Ok(())
     }
 
     async fn transition(&mut self, action: Action, kind: &str) -> Result<(), Failure> {

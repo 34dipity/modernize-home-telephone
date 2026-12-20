@@ -28,6 +28,12 @@ impl CallGateway {
         let chosen = self.calls.choose_destination(&identity(id)?, &choice).await;
         chosen.map_err(|error| unavailable("choose", &error))
     }
+
+    /// Ends a call, which can already have ended.
+    pub async fn end(&self, id: Uuid) -> Result<(), Failure> {
+        let ended = self.calls.end_call(&identity(id)?).await;
+        ended.map_err(|error| unavailable("end", &error))
+    }
 }
 
 fn identity(id: Uuid) -> Result<CallId, Failure> {

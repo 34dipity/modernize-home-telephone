@@ -104,3 +104,36 @@ async fn an_outside_call_enters_the_history_and_rings_every_phone() {
     assert_eq!(home.next("ringing").await.phase, Phase::Ringing);
     assert_eq!(home.gateway.choices(id), ["200"]);
 }
+
+use phone_server::model::{Rule, Settings};
+
+impl Home {
+    /// Waits until the gateway or the store reaches the expected state.
+    async fn until(&self, what: &str, reached: impl Fn(&Self) -> bool) {
+        let reached = async {
+            while !reached(self) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let reached = tokio::time::timeout(PATIENCE, reached).await;
+        assert!(reached.is_ok(), "{what}");
+    }
+}
+
+#[tokio::test]
+async fn a_blocked_number_ends_without_ringing() {
+    let mut home = Home::start().await;
+    let settings = Settings {
+        rules: [(NUMBER.into(), Rule::Block)].into(),
+        ..Settings::default()
+    };
+    home.control.store.set_settings(&settings).await.unwrap();
+    let id = home.offer(LINE, NUMBER);
+    let ended = home.next("ended").await;
+    assert_eq!(ended.reason.as_deref(), Some("number_blocked"));
+    home.until("the blocked call stays in the gateway", |home| {
+        !home.gateway.live(id)
+    })
+    .await;
+    assert!(home.gateway.choices(id).is_empty());
+}
