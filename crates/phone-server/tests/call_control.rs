@@ -833,6 +833,30 @@ async fn maintenance_waits_for_the_end_of_the_call() {
     home.control.maintenance(true).await.unwrap();
 }
 
+impl Home {
+    /// Waits until the server accepts maintenance.
+    async fn quiet(&self) {
+        let quiet = async {
+            while self.control.maintenance(true).await.is_err() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(PATIENCE, quiet).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn maintenance_waits_for_a_call_without_a_history() {
+    let home = Home::start().await;
+    home.control.maintenance(true).await.unwrap();
+    let id = home.offer(LINE, NUMBER);
+    home.gateway.wait_choice(id).await;
+    let busy = home.control.maintenance(true).await;
+    assert!(matches!(busy, Err(Failure::Busy)), "{busy:?}");
+    home.gateway.update(id, "ended");
+    home.quiet().await;
+}
+
 #[tokio::test]
 async fn a_blocked_number_stays_blocked_during_maintenance() {
     let home = Home::start().await;

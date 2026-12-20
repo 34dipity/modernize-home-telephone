@@ -21,7 +21,7 @@ use rusterisk_client::{
     CallEvent, CallSide, CallSnapshot, CallState, MediaRequest,
     api::{ChannelId, SoundId},
 };
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashSet, sync::Arc, time::Duration};
 use tokio::{
     sync::{broadcast, mpsc, oneshot, watch},
     time::Instant,
@@ -129,6 +129,7 @@ impl Control {
             maintenance: start.maintenance,
             transcripts: start.transcripts,
             active: None,
+            live: HashSet::new(),
         };
         let running = actor.run(receiver, stop.clone());
         tokio::spawn(async move {
@@ -242,6 +243,8 @@ struct Actor {
     maintenance: bool,
     transcripts: bool,
     active: Option<Active>,
+    /// Every call of the gateway, with or without a history.
+    live: HashSet<Uuid>,
 }
 
 impl Actor {
@@ -283,7 +286,7 @@ impl Actor {
     }
 
     fn maintain(&mut self, enabled: bool) -> Result<(), Failure> {
-        if self.active.is_some() {
+        if self.active.is_some() || enabled && !self.live.is_empty() {
             return Err(Failure::Busy);
         }
         self.maintenance = enabled;
@@ -411,8 +414,16 @@ impl Actor {
     async fn event(&mut self, event: CallEvent) -> Result<(), Failure> {
         match event {
             CallEvent::Snapshot { calls } => self.reconcile(calls).await,
-            CallEvent::Incoming { call } => self.offer(call).await,
-            CallEvent::Updated { call } => self.update(&call).await,
+            CallEvent::Incoming { call } => {
+                self.live.insert(parse(call.id.as_str())?);
+                self.offer(call).await
+            }
+            CallEvent::Updated { call } => {
+                if ended(&call) {
+                    self.live.remove(&parse(call.id.as_str())?);
+                }
+                self.update(&call).await
+            }
             CallEvent::RecordingFinished { id, stored, .. } if !stored => {
                 self.lose_recording(parse(id.as_str())?).await
             }
@@ -471,7 +482,7 @@ impl Actor {
     async fn offer(&mut self, offered: CallSnapshot) -> Result<(), Failure> {
         let id = parse(offered.id.as_str())?;
         if self.active.is_some() {
-            return self.gateway.end(id).await;
+            return self.hang_up(id).await;
         }
         let dialed = [HANDSET, BROWSER].contains(&offered.from.as_str());
         let (number, direction) = if dialed {
@@ -485,7 +496,7 @@ impl Actor {
         if self.maintenance {
             let destination = if dialed { &number } else { HANDSET };
             return if blocked {
-                self.gateway.end(id).await
+                self.hang_up(id).await
             } else {
                 self.gateway.choose(id, destination).await.map(drop)
             };
@@ -597,6 +608,12 @@ impl Actor {
         Ok(recorded.map_or_else(|_| failed("recording_unavailable"), |()| Recording::Pending))
     }
 
+    async fn hang_up(&mut self, id: Uuid) -> Result<(), Failure> {
+        self.gateway.end(id).await?;
+        self.live.remove(&id);
+        Ok(())
+    }
+
     /// Ends the call in the history and in the gateway.
     async fn end(&mut self, reason: &str) -> Result<Call, Failure> {
         let phase = self.allowed(Action::End)?;
@@ -621,7 +638,7 @@ impl Actor {
         } else {
             Ok(())
         };
-        let freed = self.gateway.end(call.id).await;
+        let freed = self.hang_up(call.id).await;
         if let Some(active) = &mut self.active {
             active.unsaved = saved.is_err();
             active.close_again = Some(Instant::now() + CLOSE_AGAIN_AFTER);
@@ -653,6 +670,10 @@ impl Actor {
         tracing::info!(operation = "call_state", call_id = %call.id, phase = ?call.phase, event = kind, event_id = event.id);
         Ok(())
     }
+}
+
+fn ended(call: &CallSnapshot) -> bool {
+    matches!(call.state, CallState::Ended | CallState::Interrupted)
 }
 
 fn listed(calls: &[CallSnapshot], id: Uuid) -> Option<&CallSnapshot> {
