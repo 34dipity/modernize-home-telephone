@@ -1229,13 +1229,6 @@ enforcement = "Fail a rejected channel cleanup during a ringing call, then reque
 
 [[cases]]
 source = "crates/phone-server/tests/controller_contract.rs"
-test = "unavailable_read_aloud_tracks_no_media_channel"
-invariant = "Read-aloud without an available provider records no media channel."
-previous_gap = "Each refused read-aloud request left a tracked channel that hangup then tried to delete."
-enforcement = "Repeat read-aloud on a connected call with AI off and compare the tracked resources."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
 test = "unanswered_calls_end_without_a_message_in_both_directions"
 invariant = "An unanswered call ends without a recorded message in both directions, even with transcripts configured."
 previous_gap = "Configured transcripts also selected the AI reception, which answered the line after the ringing deadline."

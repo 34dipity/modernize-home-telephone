@@ -127,6 +127,37 @@ async fn identity_headers_require_loopback_and_delegate_user_authorization_to_th
 }
 
 #[tokio::test]
+async fn a_request_to_read_text_aloud_is_not_a_call_command() {
+    let (app, _dir) = app(false).await;
+    for (command, expected) in [
+        ("{\"action\":\"hangup\"}", StatusCode::NOT_FOUND),
+        (
+            "{\"action\":\"speak\",\"text\":\"読み上げ\"}",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+    ] {
+        let mut request = request(
+            &format!("/api/calls/{}/commands", uuid::Uuid::nil()),
+            None,
+            "127.0.0.1:1234",
+        );
+        *request.method_mut() = axum::http::Method::POST;
+        for (name, value) in [
+            ("origin", "http://localhost:8787"),
+            ("content-type", "application/json"),
+        ] {
+            request.headers_mut().insert(name, value.parse().unwrap());
+        }
+        *request.body_mut() = Body::from(command);
+        assert_eq!(
+            app.clone().oneshot(request).await.unwrap().status(),
+            expected,
+            "{command}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn mutating_requests_refuse_foreign_origins_even_with_a_valid_identity() {
     let (app, _dir) = app(true).await;
     let mut request = request(

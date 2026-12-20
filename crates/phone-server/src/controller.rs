@@ -1,7 +1,6 @@
 const CONTROL_QUEUE_CAPACITY: usize = 128;
 const CONTROL_INITIALIZATION_SECONDS: u64 = 5;
 const MAX_DTMF_DIGITS: usize = 32;
-const MAX_SPEAK_CHARACTERS: usize = 500;
 const MAX_TRANSCRIPT_ITEMS: usize = 256;
 const MAX_TRANSCRIPT_BYTES: usize = 262144;
 
@@ -877,28 +876,6 @@ impl Actor {
                         &[("dtmf", &digits)],
                     )
                     .await?;
-                Ok(active.call.clone())
-            }
-            Command::Speak { text } => {
-                phone_core::Phase::from(active.call.phase)
-                    .apply(Action::Speak)
-                    .map_err(|_| Failure::InvalidTransition)?;
-                if text.trim().is_empty() || text.chars().count() > MAX_SPEAK_CHARACTERS {
-                    return Err(Failure::InvalidInput);
-                }
-                if active.media.is_none() {
-                    self.start_media(Purpose::ReadAloud)
-                        .await
-                        .map_err(|_| Failure::Unavailable)?;
-                }
-                let active = self.active.as_ref().ok_or(Failure::NotFound)?;
-                active
-                    .media
-                    .as_ref()
-                    .ok_or(Failure::Unavailable)?
-                    .commands
-                    .try_send(text)
-                    .map_err(|_| Failure::Busy)?;
                 Ok(active.call.clone())
             }
         }

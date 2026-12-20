@@ -1013,43 +1013,6 @@ async fn valid_peer_replays_preserve_ringing_and_connected_calls() {
 }
 
 #[tokio::test]
-async fn unavailable_read_aloud_tracks_no_media_channel() {
-    let (control, task, _directory, requests, frames) = setup_replay_events().await;
-    let root = channel("read-aloud-root");
-    let call = control.offer(root.clone(), "inbound".into()).await.unwrap();
-    let peers: Vec<_> = control
-        .store
-        .resources()
-        .await
-        .unwrap()
-        .into_iter()
-        .filter(|id| id != &root.id)
-        .collect();
-    frames.send(endpoint_event(&peers[0], call.id)).unwrap();
-    let connected =
-        gateway_event_barrier(&control, &frames, &requests, &root, "read-aloud-connected").await;
-    assert_eq!(connected.phase, Phase::Connected);
-    let tracked = control.store.resources().await.unwrap();
-    for _ in 0..3 {
-        assert!(
-            control
-                .command(
-                    call.id,
-                    Command::Speak {
-                        text: "読み上げ".into()
-                    }
-                )
-                .await
-                .is_err()
-        );
-    }
-    let after = control.store.resources().await.unwrap();
-    control.shutdown().await;
-    task.abort();
-    assert_eq!(after, tracked);
-}
-
-#[tokio::test]
 async fn endpoint_replays_preserve_the_winner_and_discard_late_losers() {
     let (control, task, _directory, requests, frames) = setup_replay_events().await;
     let root = channel("endpoint-replay-root");

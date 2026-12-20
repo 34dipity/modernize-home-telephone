@@ -178,7 +178,6 @@ pub enum Command {
     Hold,
     Resume,
     Dtmf { digits: String },
-    Speak { text: String },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]

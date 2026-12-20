@@ -259,11 +259,6 @@ export interface components {
 					/** @enum {string} */
 					action: "dtmf";
 					digits: string;
-			  }
-			| {
-					/** @enum {string} */
-					action: "speak";
-					text: string;
 			  };
 		ErrorBody: {
 			code: string;

@@ -27,7 +27,6 @@ export function Calls({
 	perform: Perform;
 }): ReactElement {
 	const [number, setNumber] = useState("");
-	const [spoken, setSpoken] = useState("");
 	const [digits, setDigits] = useState("");
 	const [scenario, setScenario] = useState("human");
 	const active = workspace.calls.find((call) => call.phase !== "ended");
@@ -203,32 +202,6 @@ export function Calls({
 							電話を切る
 						</button>
 					</div>
-					{(active.phase === "screening" || active.phase === "connected") && (
-						<form
-							onSubmit={(event: FormEvent): void => {
-								event.preventDefault();
-								void perform(async () => {
-									await phoneStore.command(active.id, {
-										action: "speak",
-										text: spoken,
-									});
-									setSpoken("");
-								});
-							}}
-						>
-							<label htmlFor="spoken-text">相手へ読み上げる文章</label>
-							<textarea
-								id="spoken-text"
-								maxLength={500}
-								required
-								value={spoken}
-								onChange={(event): void => setSpoken(event.target.value)}
-							/>
-							<button disabled={busy || !spoken.trim()} type="submit">
-								文章を読み上げる
-							</button>
-						</form>
-					)}
 					{active.phase === "connected" && (
 						<form
 							onSubmit={(event: FormEvent): void => {
