@@ -38,6 +38,10 @@ enum Request {
         command: Command,
         reply: oneshot::Sender<Result<Call, Failure>>,
     },
+    Maintenance {
+        enabled: bool,
+        reply: oneshot::Sender<Result<(), Failure>>,
+    },
     Deletable {
         id: Uuid,
         reply: oneshot::Sender<Result<(), Failure>>,
@@ -47,6 +51,7 @@ enum Request {
 struct Interface {
     sender: mpsc::Sender<Request>,
     ready: watch::Receiver<bool>,
+    initialized: watch::Receiver<bool>,
     stop: CancellationToken,
     stopped: CancellationToken,
 }
@@ -69,6 +74,7 @@ impl Control {
         store.pause_background(true);
         let (sender, receiver) = mpsc::channel(REQUEST_CAPACITY);
         let (ready, readiness) = watch::channel(false);
+        let (initialized, initialization) = watch::channel(false);
         let stop = CancellationToken::new();
         let stopped = CancellationToken::new();
         let control = Self {
@@ -77,6 +83,7 @@ impl Control {
             inner: Arc::new(Interface {
                 sender: sender.clone(),
                 ready: readiness,
+                initialized: initialization,
                 stop: stop.clone(),
                 stopped: stopped.clone(),
             }),
@@ -86,6 +93,8 @@ impl Control {
             gateway: gateway.clone(),
             store: control.store.clone(),
             ready,
+            initialized,
+            maintenance: false,
             active: None,
         };
         let running = actor.run(receiver, stop.clone());
@@ -104,6 +113,19 @@ impl Control {
     pub async fn command(&self, id: Uuid, command: Command) -> Result<Call, Failure> {
         let (reply, result) = oneshot::channel();
         let request = Request::Command { id, command, reply };
+        let sent = self.inner.sender.send(request).await;
+        sent.map_err(|_| Failure::Unavailable)?;
+        result.await.map_err(|_| Failure::Unavailable)?
+    }
+
+    /// Reports whether the server knows every call of the gateway.
+    pub fn initialized(&self) -> bool {
+        *self.inner.initialized.borrow() && !self.inner.sender.is_closed()
+    }
+
+    pub async fn maintenance(&self, enabled: bool) -> Result<(), Failure> {
+        let (reply, result) = oneshot::channel();
+        let request = Request::Maintenance { enabled, reply };
         let sent = self.inner.sender.send(request).await;
         sent.map_err(|_| Failure::Unavailable)?;
         result.await.map_err(|_| Failure::Unavailable)?
@@ -181,6 +203,8 @@ struct Actor {
     gateway: CallGateway,
     store: Store,
     ready: watch::Sender<bool>,
+    initialized: watch::Sender<bool>,
+    maintenance: bool,
     active: Option<Active>,
 }
 
@@ -210,6 +234,12 @@ impl Actor {
                 }
                 Some(Request::Command { id, command, reply }) => {
                     let _ = reply.send(self.command(id, command).await);
+                }
+                Some(Request::Maintenance { enabled, reply }) => {
+                    self.maintenance = enabled;
+                    let known = *self.initialized.borrow();
+                    self.open(known);
+                    let _ = reply.send(Ok(()));
                 }
                 Some(Request::Deletable { id, reply }) => {
                     let _ = reply.send(self.deletable(id));
@@ -314,9 +344,16 @@ impl Actor {
         self.gateway.media(id, &request).await
     }
 
+    /// Accepts calls and recording jobs while the gateway is known and no maintenance runs.
+    fn open(&self, known: bool) {
+        self.initialized.send_replace(known);
+        let ready = known && !self.maintenance;
+        self.ready.send_replace(ready);
+        self.store.pause_background(!ready);
+    }
+
     async fn lose_stream(&mut self) -> Result<(), Failure> {
-        self.ready.send_replace(false);
-        self.store.pause_background(true);
+        self.open(false);
         self.resume().await
     }
 
@@ -352,8 +389,7 @@ impl Actor {
                 None => self.end("gateway_disconnected").await.map(drop)?,
             }
         }
-        self.ready.send_replace(true);
-        self.store.pause_background(false);
+        self.open(true);
         for call in calls {
             if call.state == CallState::AwaitingDestination {
                 self.offer(call).await?;
@@ -394,7 +430,13 @@ impl Actor {
         if self.active.is_some() {
             return self.gateway.end(id).await;
         }
-        if [HANDSET, BROWSER].contains(&offered.from.as_str()) {
+        let dialed = [HANDSET, BROWSER].contains(&offered.from.as_str());
+        if self.maintenance {
+            let destination = if dialed { &offered.number } else { HANDSET };
+            self.gateway.choose(id, destination).await?;
+            return Ok(());
+        }
+        if dialed {
             let call = Call {
                 id,
                 ..Call::offered(offered.number.clone(), "outbound".into(), now())

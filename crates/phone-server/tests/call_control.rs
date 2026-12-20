@@ -694,3 +694,26 @@ async fn recording_jobs_wait_for_the_gateway_and_for_the_end_of_the_call() {
     home.control.wait_ready().await.unwrap();
     assert!(!home.control.store.background_paused());
 }
+
+#[tokio::test]
+async fn maintenance_lets_the_phones_ring_and_dial_without_a_history() {
+    let mut home = Home::start().await;
+    home.control.maintenance(true).await.unwrap();
+    assert!(!home.control.ready());
+    assert!(home.control.initialized());
+    assert!(home.control.store.background_paused());
+    let incoming = home.offer(LINE, NUMBER);
+    home.gateway.wait_choice(incoming).await;
+    assert_eq!(home.gateway.choices(incoming), [HANDSET]);
+    let outgoing = home.offer(HANDSET, NUMBER);
+    home.gateway.wait_choice(outgoing).await;
+    assert_eq!(home.gateway.choices(outgoing), [NUMBER]);
+    home.gateway.update(incoming, "ended");
+    home.gateway.update(outgoing, "ended");
+    home.control.maintenance(false).await.unwrap();
+    assert!(home.control.store.calls().await.unwrap().is_empty());
+    assert!(home.control.ready());
+    assert!(!home.control.store.background_paused());
+    let next = home.offer(LINE, NUMBER);
+    assert_eq!(home.next("ringing").await.id, next);
+}
