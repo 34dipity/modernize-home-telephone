@@ -26,6 +26,32 @@ pub mod rusterisk;
 pub mod sip_fixture;
 pub mod update_flow;
 
+enum Tone {
+    High,
+    Low,
+    Silent,
+}
+fn tone(index: usize, period: usize, audible: usize) -> Tone {
+    if index >= audible {
+        Tone::Silent
+    } else if index % period < period / 2 {
+        Tone::High
+    } else {
+        Tone::Low
+    }
+}
+
+/// The audio of a simulated caller in G.711 μ-law, which encodes the tone without rounding.
+pub fn caller_tone() -> impl Iterator<Item = u8> {
+    (0..FIXTURE_SAMPLES).map(|index| {
+        match tone(index, CALLER_TONE_PERIOD, CALLER_AUDIBLE_SAMPLES) {
+            Tone::High => 0x9f,
+            Tone::Low => 0x1f,
+            Tone::Silent => 0xff,
+        }
+    })
+}
+
 pub fn write_assets(directory: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(directory)?;
     for (name, period, audible) in [
@@ -42,14 +68,11 @@ pub fn write_assets(directory: &Path) -> anyhow::Result<()> {
         let mut writer =
             hound::WavWriter::create(directory.join(format!("{name}.wav")), specification)?;
         for index in 0..FIXTURE_SAMPLES {
-            let sample: i16 = if index >= audible {
-                0
-            } else if index % period < period / 2 {
-                TONE_AMPLITUDE
-            } else {
-                -TONE_AMPLITUDE
-            };
-            writer.write_sample(sample)?;
+            writer.write_sample(match tone(index, period, audible) {
+                Tone::High => TONE_AMPLITUDE,
+                Tone::Low => -TONE_AMPLITUDE,
+                Tone::Silent => 0,
+            })?;
         }
         writer.finalize()?;
     }

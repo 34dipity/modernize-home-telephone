@@ -179,15 +179,6 @@ pub struct Snapshot {
     calls: Vec<Call>,
     cursor: i64,
 }
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct LabIncoming {
-    scenario: String,
-}
-#[derive(Serialize, ToSchema)]
-pub struct LabResult {
-    channel_id: String,
-}
 
 fn require_admin(app: &App, headers: &HeaderMap) -> Result<(), ApiError> {
     let supplied = headers
@@ -282,7 +273,6 @@ pub fn router(config: Config, control: Control, ari: Ari, secrets: Secrets) -> R
         .route("/events", get(events))
         .route("/session", get(session))
         .route("/push-subscriptions", post(subscribe))
-        .route("/lab/incoming", post(lab_incoming))
         .route("/openapi.json", get(|| async { Json(ApiDoc::openapi()) }))
         .route("/admin/maintenance", post(maintenance))
         .route("/admin/snapshot", post(snapshot))
@@ -714,40 +704,6 @@ async fn subscribe(
     Ok(StatusCode::CREATED)
 }
 
-#[utoipa::path(post, path="/api/lab/incoming", request_body=LabIncoming, responses((status=202, body=LabResult)))]
-async fn lab_incoming(
-    State(app): State<Arc<App>>,
-    Json(input): Json<LabIncoming>,
-) -> Result<(StatusCode, Json<LabResult>), ApiError> {
-    if app.config.mode != Mode::Lab {
-        return Err(ApiError::missing());
-    }
-    let caller = match input.scenario.as_str() {
-        "spam" => "999001",
-        "suspected_spam" => "999002",
-        "human" => "999003",
-        "message" => "999004",
-        "silent" => "999005",
-        _ => return Err(ApiError::invalid()),
-    };
-    let id = format!("hp-lab-{}", Uuid::new_v4());
-    let endpoint = format!("PJSIP/{}@lab-caller", input.scenario);
-    app.ari
-        .command(
-            reqwest::Method::POST,
-            &["channels"],
-            &[
-                ("endpoint", &endpoint),
-                ("channelId", &id),
-                ("app", app.ari.application()),
-                ("appArgs", "inbound"),
-                ("callerId", caller),
-            ],
-        )
-        .await?;
-    Ok((StatusCode::ACCEPTED, Json(LabResult { channel_id: id })))
-}
-
 #[derive(OpenApi)]
 #[openapi(
     paths(
@@ -763,7 +719,6 @@ async fn lab_incoming(
         events,
         recording,
         subscribe,
-        lab_incoming,
         maintenance,
         snapshot,
         candidate_ready
@@ -784,8 +739,6 @@ async fn lab_incoming(
         Snapshot,
         PushSubscription,
         crate::model::PushKeys,
-        LabIncoming,
-        LabResult,
         Maintenance,
         SnapshotResult
     ))

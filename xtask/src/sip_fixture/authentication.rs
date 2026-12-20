@@ -59,13 +59,55 @@ Content-Length: 0
 ]]></send>
 </scenario>
 "#;
-// A telephone sends its ACK and BYE to the Contact in the answer.
-const ANSWER: &str = r#"<recv response="200"><action>
+/// A handset that nobody answers, which stops ringing after the caller leaves.
+pub const HANDSET_RINGING: &str = r#"<?xml version="1.0"?><scenario name="Handset ringing">
+<recv request="INVITE"/>
+<send><![CDATA[
+SIP/2.0 180 Ringing
+[last_Via:]
+[last_From:]
+[last_To:];tag=handset[call_number]
+[last_Call-ID:]
+[last_CSeq:]
+Contact: <sip:handset@[local_ip]:[local_port]>
+Content-Length: 0
+
+]]></send>
+<recv request="CANCEL" timeout="20000"/>
+<send><![CDATA[
+SIP/2.0 200 OK
+[last_Via:]
+[last_From:]
+[last_To:];tag=handset[call_number]
+[last_Call-ID:]
+[last_CSeq:]
+Content-Length: 0
+
+]]></send>
+<send retrans="500"><![CDATA[
+SIP/2.0 487 Request Terminated
+[last_Via:]
+[last_From:]
+[last_To:];tag=handset[call_number]
+[last_Call-ID:]
+CSeq: [last_cseq_number] INVITE
+Content-Length: 0
+
+]]></send>
+<recv request="ACK"/>
+</scenario>
+"#;
+/// Receives an answer and sends the later ACK and BYE to its Contact, as a telephone does.
+pub(super) fn answer(attributes: &str) -> String {
+    format!(
+        r#"<recv response="200"{attributes}><action>
 <ereg regexp="sip:([^@]*@)?([^:;&gt;]+):([0-9]+)" search_in="hdr" header="Contact:" check_it="true" assign_to="target,user,host,port"/>
 <setdest host="[$host]" port="[$port]" protocol="udp"/>
 </action></recv>
 <Reference variables="user"/>
-"#;
+"#
+    )
+}
 
 pub fn check_channel(
     value: &serde_json::Value,
@@ -182,7 +224,7 @@ pub fn scenario(
             if register {
                 steps += "<recv response=\"200\"/>\n";
             } else {
-                steps += ANSWER;
+                steps += &answer("");
                 steps += &message("ACK", 2, true, user, password, false, false);
                 steps += &format!("<pause milliseconds=\"{}\"/>\n", talk.as_millis());
                 steps += &message("BYE", 3, true, user, password, false, false);

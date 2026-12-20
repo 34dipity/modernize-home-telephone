@@ -21,6 +21,9 @@ package-inputs:
 verification example:
     mise x -- cargo run --locked -p xtask --features upstream-archives --example {{ quote(example) }}
 
+lab-call number="0312345678" patience="30" talk="20":
+    mise x -- cargo xtask lab-call --number {{ quote(number) }} --patience {{ quote(patience) }} --talk {{ quote(talk) }}
+
 browser:
     mise x -- cargo xtask browser
 

@@ -314,50 +314,69 @@ pub fn browser(directory: &Path) -> anyhow::Result<()> {
     crate::operations::private_directory(results)?;
     use std::os::unix::fs::MetadataExt as _;
     let metadata = std::fs::metadata(results)?;
-    let browser = trace.run(
-        "docker",
-        &[
-            "run",
-            "--rm",
-            "--network",
-            "host",
-            "--platform",
-            "linux/arm64",
-            "--user",
-            &format!("{}:{}", metadata.uid(), metadata.gid()),
-            "--env",
-            "HOME=/tmp",
-            "--read-only",
-            "--tmpfs",
-            "/tmp:rw,nosuid,size=384m",
-            "--shm-size",
-            "256m",
-            "--memory",
-            "2g",
-            "--cpus",
-            "2",
-            "--pids-limit",
-            "256",
-            "--security-opt",
-            "no-new-privileges",
-            "--cap-drop",
-            "ALL",
-            "--mount",
-            &format!(
-                "type=bind,source={},target=/project/.local/fixtures,readonly",
-                Path::new(".local/fixtures").canonicalize()?.display()
-            ),
-            "--mount",
-            &format!(
-                "type=bind,source={},target=/project/web/test-results",
-                results.canonicalize()?.display()
-            ),
-            &image,
-        ],
-    );
+    let password = crate::sip_fixture::gateway_password(directory)?;
+    let mut callers =
+        crate::sip_fixture::CallerLine::new(&trace.directory.join("callers"), password.clone());
+    let line = crate::sip_fixture::LabLine::bind()?;
+    let arguments = [
+        "run",
+        "--rm",
+        "--network",
+        "host",
+        "--env",
+        &format!("HOMEPHONE_LAB_LINE=http://{}", line.address()),
+        "--platform",
+        "linux/arm64",
+        "--user",
+        &format!("{}:{}", metadata.uid(), metadata.gid()),
+        "--env",
+        "HOME=/tmp",
+        "--read-only",
+        "--tmpfs",
+        "/tmp:rw,nosuid,size=384m",
+        "--shm-size",
+        "256m",
+        "--memory",
+        "2g",
+        "--cpus",
+        "2",
+        "--pids-limit",
+        "256",
+        "--security-opt",
+        "no-new-privileges",
+        "--cap-drop",
+        "ALL",
+        "--mount",
+        &format!(
+            "type=bind,source={},target=/project/.local/fixtures,readonly",
+            Path::new(".local/fixtures").canonicalize()?.display()
+        ),
+        "--mount",
+        &format!(
+            "type=bind,source={},target=/project/web/test-results",
+            results.canonicalize()?.display()
+        ),
+        &image,
+    ];
+    let browser = std::thread::scope(|scope| {
+        let serving = scope.spawn(|| line.serve(|call| callers.dial(&call)));
+        let browser = trace.run("docker", &arguments);
+        let stopped = line.stop();
+        let served = serving
+            .join()
+            .map_err(|_| anyhow::anyhow!("the lab line stopped with a panic"))?;
+        browser.and(stopped).and(served)
+    });
     let sip = carrier.finish(&trace.directory);
+    let left = callers.finish();
     browser?;
     sip?;
+    left?;
+    trace.files.extend(crate::sip_fixture::abandoned_call(
+        &trace.directory.join("abandoned"),
+        &password,
+        &mut callers,
+    )?);
     trace.files.extend([
         trace.directory.join("sip.csv"),
         trace.directory.join("sip.log"),

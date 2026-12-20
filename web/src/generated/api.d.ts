@@ -132,22 +132,6 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	"/api/lab/incoming": {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		post: operations["lab_incoming"];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
 	"/api/push-subscriptions": {
 		parameters: {
 			query?: never;
@@ -271,12 +255,6 @@ export interface components {
 			/** Format: int64 */
 			id: number;
 			kind: string;
-		};
-		LabIncoming: {
-			scenario: string;
-		};
-		LabResult: {
-			channel_id: string;
 		};
 		Maintenance: {
 			enabled: boolean;
@@ -681,29 +659,6 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
-			};
-		};
-	};
-	lab_incoming: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				"application/json": components["schemas"]["LabIncoming"];
-			};
-		};
-		responses: {
-			202: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					"application/json": components["schemas"]["LabResult"];
-				};
 			};
 		};
 	};

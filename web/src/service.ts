@@ -162,9 +162,5 @@ export class PhoneStore {
 		request("/session", sessionSchema);
 	deleteCall = (id: string): Promise<void> =>
 		request(`/calls/${id}`, z.void(), "DELETE");
-	labIncoming = (scenario: string): Promise<{ channel_id: string }> =>
-		request("/lab/incoming", z.object({ channel_id: z.string() }), "POST", {
-			scenario,
-		});
 }
 export const phoneStore = new PhoneStore();

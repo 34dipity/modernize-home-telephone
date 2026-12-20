@@ -45,12 +45,7 @@ pub fn render(config: &Configuration<'_>) -> anyhow::Result<BTreeMap<String, Str
         }
     }
     if config.lab {
-        for (name, port, context) in [
-            ("lab-carrier", 5070, "home-carrier"),
-            ("lab-caller", 5060, "home-lab"),
-        ] {
-            sip.push_str(&format!("[{name}-auth]\ntype=auth\nusername={name}\npassword={password}\n[{name}]\ntype=aor\ncontact=sip:127.0.0.1:{port}\n[{name}]\ntype=endpoint\ntransport=udp\nauth={name}-auth\noutbound_auth={name}-auth\naors={name}\ncontext={context}\ndisallow=all\nallow=ulaw\n", password = config.gateway_password));
-        }
+        sip.push_str(&format!("[lab-carrier-auth]\ntype=auth\nusername=lab-carrier\npassword={password}\n[lab-carrier]\ntype=aor\ncontact=sip:127.0.0.1:5070\n[lab-carrier]\ntype=endpoint\ntransport=udp\nauth=lab-carrier-auth\noutbound_auth=lab-carrier-auth\naors=lab-carrier\ncontext=home-carrier\ndisallow=all\nallow=ulaw\n", password = config.gateway_password));
     }
     Ok(BTreeMap::from([
         (
@@ -72,10 +67,7 @@ pub fn render(config: &Configuration<'_>) -> anyhow::Result<BTreeMap<String, Str
             "musiconhold.conf".into(),
             "[default]\nmode=files\ndirectory=moh\nsort=alpha\n".into(),
         ),
-        (
-            "extensions.conf".into(),
-            crate::asterisk::dialplan(config.lab),
-        ),
+        ("extensions.conf".into(), crate::asterisk::dialplan()),
         ("pjsip.conf".into(), sip),
     ]))
 }

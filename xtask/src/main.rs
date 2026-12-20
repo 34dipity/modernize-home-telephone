@@ -37,6 +37,19 @@ enum Operation {
         inside: bool,
     },
     Evidence,
+    /// Calls the running lab from its simulated telephone line.
+    LabCall {
+        #[arg(long, default_value = ".local/telephone")]
+        directory: PathBuf,
+        #[arg(long, default_value = "0312345678")]
+        number: String,
+        /// The seconds that the caller waits for an answer.
+        #[arg(long, default_value_t = 30)]
+        patience: u64,
+        /// The seconds that the caller talks after an answer.
+        #[arg(long, default_value_t = 30)]
+        talk: u64,
+    },
     Lab {
         #[arg(long, default_value = ".local/telephone")]
         directory: PathBuf,
@@ -173,6 +186,12 @@ fn main() -> anyhow::Result<()> {
             }
         }
         Operation::Evidence => xtask::assurance::receipts(),
+        Operation::LabCall {
+            directory,
+            number,
+            patience,
+            talk,
+        } => xtask::sip_fixture::lab_call(&directory, &number, patience, talk),
         Operation::Lab {
             directory,
             nas_only,
@@ -225,18 +244,14 @@ fn main() -> anyhow::Result<()> {
             server,
             output,
         } => {
-            let contents = std::fs::read_to_string(directory.join("config/secrets.env"))?;
-            let password = contents
-                .lines()
-                .find_map(|line| line.strip_prefix("HOMEPHONE_GATEWAY_PASSWORD="))
-                .ok_or_else(|| anyhow::anyhow!("missing gateway secret"))?;
+            let password = xtask::sip_fixture::gateway_password(&directory)?;
             xtask::operations::private_file(
                 &output,
                 xtask::provisioning::render(&xtask::provisioning::Input {
                     firmware: &firmware,
                     mac: &mac,
                     server,
-                    password,
+                    password: &password,
                 })?
                 .as_bytes(),
             )
