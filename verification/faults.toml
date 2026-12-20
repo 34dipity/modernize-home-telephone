@@ -1228,6 +1228,41 @@ previous_gap = "The previous health probe checked an application name without ch
 enforcement = "The gateway refuses the event stream, and the real HTTP route must report the failure."
 
 [[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "a_restarted_server_rings_the_call_that_it_only_saved"
+invariant = "A restarted server continues a call that it saved before it chose the phones."
+previous_gap = "The restart tests interrupted ringing and connected calls, and never a call between its row and its first choice."
+enforcement = "The test saves only the incoming row, lets the gateway offer the same call, and requires one choice and no hangup."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "an_unsaved_ringing_still_has_its_limit"
+invariant = "The phones stop ringing at their limit even when the history refuses the ringing row."
+previous_gap = "The refused rows of the earlier tests belonged to the start or the end of a call."
+enforcement = "The test refuses the exact ringing row and requires the end of the call at its limit."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "an_ended_stream_never_proves_that_the_server_knows_the_calls"
+invariant = "A candidate is healthy only while the stream that listed its calls is open."
+previous_gap = "The readiness tests waited until the server processed the end of the stream."
+enforcement = "The test keeps the server busy, ends two streams, and reads the readiness before and after a late list."
+
+[[cases]]
+source = "xtask/tests/manager.rs"
+test = "a_restored_backup_returns_the_data_of_the_gateway"
+invariant = "A restored installation starts its gateway with the data from the backup."
+previous_gap = "The rehearsal compared recordings, and no check looked for the calls that the gateway keeps."
+enforcement = "The test restores the database of each gateway generation, and the rehearsal looks for its sample call after each recovery."
+
+[[cases]]
+source = "xtask/tests/manager.rs"
+test = "a_stop_first_refuses_new_calls_and_then_stops_the_gateway"
+invariant = "The server refuses new calls until the gateway stopped."
+previous_gap = "The update test ordered the phases, and no test ordered the containers or the calls between them."
+enforcement = "The test reads the first request of a stop and requires the gateway before the server in the stop order."
+
+[[cases]]
 source = "crates/phone-server/tests/recovery_faults.rs"
 test = "a_stopping_telephone_ends_each_new_call"
 invariant = "Nobody starts a call between the last busy check and the stop of the gateway."
