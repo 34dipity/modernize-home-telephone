@@ -1,6 +1,7 @@
 pub use crate::asterisk::Configuration;
 use crate::operations::{finish_cleanup, private_directory, private_file, sync_parent};
 use anyhow::{Context, ensure};
+use phone_core::home::{BROWSER, EVERY_PHONE, HANDSET};
 use std::{
     collections::BTreeMap,
     fs,
@@ -18,9 +19,6 @@ fn phones_reach(address: IpAddr, lab: bool) -> bool {
         && address != IpAddr::V4(Ipv4Addr::BROADCAST)
 }
 
-const HANDSET: &str = "201";
-const BROWSER: &str = "202";
-const EVERY_PHONE: &str = "200";
 // The telephone server ends an unanswered call earlier, so this limit applies while it is away.
 const RING_SECONDS: u16 = 60;
 // The telephone adapter calls this name for every call from the outside line.
