@@ -1,6 +1,7 @@
 const REQUEST_CAPACITY: usize = 128;
 const READY_WITHIN: Duration = Duration::from_secs(5);
 const RECONNECT_AFTER: Duration = Duration::from_secs(2);
+const CLOSE_AGAIN_AFTER: Duration = Duration::from_secs(1);
 const HOLD_SOUND: &str = "hold";
 const MAX_TONES: usize = 32;
 
@@ -36,6 +37,10 @@ enum Request {
         id: Uuid,
         command: Command,
         reply: oneshot::Sender<Result<Call, Failure>>,
+    },
+    Deletable {
+        id: Uuid,
+        reply: oneshot::Sender<Result<(), Failure>>,
     },
 }
 
@@ -96,6 +101,18 @@ impl Control {
         result.await.map_err(|_| Failure::Unavailable)?
     }
 
+    /// Refuses the deletion of a call that still occupies the line.
+    pub async fn deletable(&self, id: Uuid) -> Result<(), Failure> {
+        let (reply, result) = oneshot::channel();
+        let sent = self
+            .inner
+            .sender
+            .send(Request::Deletable { id, reply })
+            .await;
+        sent.map_err(|_| Failure::Unavailable)?;
+        result.await.map_err(|_| Failure::Unavailable)?
+    }
+
     pub async fn wait_ready(&self) -> anyhow::Result<()> {
         let mut readiness = self.inner.ready.clone();
         tokio::time::timeout(READY_WITHIN, readiness.wait_for(|ready| *ready)).await??;
@@ -107,9 +124,11 @@ struct Active {
     call: Call,
     answer_by: Option<Instant>,
     record_until: Option<Instant>,
+    close_again: Option<Instant>,
 }
 
 enum Due {
+    Close,
     Answer,
     Recording,
 }
@@ -120,6 +139,7 @@ impl Active {
             call,
             answer_by: None,
             record_until: None,
+            close_again: None,
         }
     }
 }
@@ -157,8 +177,20 @@ impl Actor {
                 Some(Request::Command { id, command, reply }) => {
                     let _ = reply.send(self.command(id, command).await);
                 }
+                Some(Request::Deletable { id, reply }) => {
+                    let _ = reply.send(self.deletable(id));
+                }
                 None => break,
             }
+        }
+    }
+
+    fn deletable(&self, id: Uuid) -> Result<(), Failure> {
+        let active = self.active.as_ref();
+        if active.is_some_and(|active| active.call.id == id) {
+            Err(Failure::Busy)
+        } else {
+            Ok(())
         }
     }
 
@@ -222,9 +254,10 @@ impl Actor {
     /// The earliest moment at which the call needs attention.
     fn deadline(&self) -> Option<(Instant, Due)> {
         let active = self.active.as_ref()?;
+        let close = active.close_again.map(|at| (at, Due::Close));
         let answer = active.answer_by.map(|at| (at, Due::Answer));
         let recording = active.record_until.map(|at| (at, Due::Recording));
-        [answer, recording]
+        [close, answer, recording]
             .into_iter()
             .flatten()
             .min_by_key(|(at, _)| *at)
@@ -232,6 +265,7 @@ impl Actor {
 
     async fn expire(&mut self, due: Due) -> Result<(), Failure> {
         match due {
+            Due::Close => self.close().await,
             Due::Answer => self.end("no_answer").await.map(drop),
             Due::Recording => self.stop_recording().await,
         }
@@ -380,9 +414,17 @@ impl Actor {
     /// Ends the call in the gateway after its end entered the history.
     async fn end(&mut self, reason: &str) -> Result<Call, Failure> {
         let ended = self.finish(reason).await?;
-        self.gateway.end(ended.id).await?;
-        self.active = None;
+        self.close().await?;
         Ok(ended)
+    }
+
+    /// Frees the line, and keeps the ended call for another attempt after a refusal.
+    async fn close(&mut self) -> Result<(), Failure> {
+        let active = self.active.as_mut().ok_or(Failure::NotFound)?;
+        active.close_again = Some(Instant::now() + CLOSE_AGAIN_AFTER);
+        self.gateway.end(active.call.id).await?;
+        self.active = None;
+        Ok(())
     }
 
     async fn finish(&mut self, reason: &str) -> Result<Call, Failure> {

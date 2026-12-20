@@ -447,3 +447,22 @@ async fn a_recording_that_the_gateway_lost_counts_as_failed() {
         assert_eq!(home.next("recording").await.recording, failed, "{ended}");
     }
 }
+
+#[tokio::test]
+async fn a_refused_hangup_is_repeated_until_the_line_is_free() {
+    let mut home = Home::start().await;
+    let id = home.connected(LINE).await;
+    home.gateway
+        .refuse(Method::DELETE, "call", StatusCode::SERVICE_UNAVAILABLE);
+    let refused = home.control.command(id, Command::Hangup).await;
+    assert!(matches!(refused, Err(Failure::Unavailable)), "{refused:?}");
+    assert_eq!(home.stored(id).await.unwrap().phase, Phase::Ended);
+    let deletable = home.control.deletable(id).await;
+    assert!(matches!(deletable, Err(Failure::Busy)), "{deletable:?}");
+    home.gateway.accept();
+    home.until("the hangup is forgotten", |home| !home.gateway.live(id))
+        .await;
+    let next = home.offer(LINE, NUMBER);
+    assert_eq!(home.next("ringing").await.id, next);
+    home.control.deletable(id).await.unwrap();
+}
