@@ -2,15 +2,20 @@ use crate::{config::Gateway as GatewayConfig, controller::Failure};
 use phone_core::home::RECORDINGS_ACCOUNT;
 use reqwest::{
     Method, StatusCode,
-    header::{ETAG, IF_MATCH},
+    header::{ETAG, HeaderValue, IF_MATCH, SEC_WEBSOCKET_PROTOCOL},
 };
 use rusterisk_client::{
     CallEvents, CallId, CallSnapshot, ChooseDestination, Client, Error, MediaRequest,
 };
 use std::time::Duration;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use uuid::Uuid;
 
+const PHONE_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const RECORDING_TIMEOUT: Duration = Duration::from_secs(120);
+
+pub type PhoneSocket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 /// The gateway that carries the calls of the home.
 #[derive(Clone)]
@@ -51,6 +56,26 @@ impl CallGateway {
     pub async fn media(&self, id: Uuid, request: &MediaRequest) -> Result<(), Failure> {
         let accepted = self.calls.call_media(&identity(id)?, request).await;
         accepted.map_err(|error| unavailable("media", &error))
+    }
+
+    /// Connects the browser phone, which signs in with its own SIP password.
+    pub async fn connect_phone(&self) -> anyhow::Result<PhoneSocket> {
+        let mut url = self.url.join("/ws")?;
+        let scheme = match url.scheme() {
+            "http" => "ws",
+            "https" => "wss",
+            _ => anyhow::bail!("invalid gateway scheme"),
+        };
+        url.set_scheme(scheme)
+            .map_err(|()| anyhow::anyhow!("invalid gateway URL"))?;
+        let mut request = url.as_str().into_client_request()?;
+        let protocol = HeaderValue::from_static("sip");
+        request
+            .headers_mut()
+            .insert(SEC_WEBSOCKET_PROTOCOL, protocol);
+        let connecting = tokio_tungstenite::connect_async(request);
+        let (socket, _) = tokio::time::timeout(PHONE_CONNECT_TIMEOUT, connecting).await??;
+        Ok(socket)
     }
 
     /// Downloads a finished recording.

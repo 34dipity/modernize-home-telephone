@@ -79,3 +79,25 @@ async fn a_recording_that_left_the_gateway_needs_no_release() {
     assert!(release(Status::NOT_FOUND, Status::CONFLICT).await);
     assert!(release(Status::OK, Status::NOT_FOUND).await);
 }
+
+#[tokio::test]
+async fn the_browser_phone_speaks_sip_through_the_gateway_socket() {
+    use axum::extract::ws::WebSocketUpgrade;
+    use futures_util::{SinkExt, StreamExt};
+    let echo = |upgrade: WebSocketUpgrade| async {
+        upgrade
+            .protocols(["sip"])
+            .on_upgrade(|mut socket| async move {
+                while let Some(Ok(message)) = socket.recv().await {
+                    if socket.send(message).await.is_err() {
+                        break;
+                    }
+                }
+            })
+    };
+    let client = serve(Router::new().route("/ws", any(echo))).await;
+    let mut socket = client.connect_phone().await.unwrap();
+    socket.send("REGISTER sip:home".into()).await.unwrap();
+    let answer = socket.next().await.unwrap().unwrap();
+    assert_eq!(answer.into_text().unwrap(), "REGISTER sip:home");
+}
