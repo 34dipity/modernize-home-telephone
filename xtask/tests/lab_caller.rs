@@ -32,6 +32,17 @@ fn a_lab_call_needs_a_number_that_a_telephone_line_can_report() {
 }
 
 #[test]
+fn a_caller_without_time_still_leaves() {
+    // SIPp waits without a limit for a timeout of zero.
+    let hurried = LabCall::new("1", Duration::ZERO, Duration::ZERO).unwrap();
+    let scenario = hurried.scenario("line-password");
+    assert!(!scenario.contains("timeout=\"0\""));
+    for step in ["abandon", "leave"] {
+        assert!(scenario.contains(&format!("timeout=\"1\" ontimeout=\"{step}\"")));
+    }
+}
+
+#[test]
 fn two_lab_calls_never_share_a_dialog() {
     let identity = |scenario: &str| {
         let (_, tail) = scenario.split_once(">;tag=").unwrap();

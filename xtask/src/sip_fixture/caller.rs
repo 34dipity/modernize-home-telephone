@@ -70,7 +70,7 @@ impl LabCall {
         // SIPp takes the action after a timeout from the first message that it expects.
         let patience = format!(
             " timeout=\"{}\" ontimeout=\"abandon\"",
-            self.patience.as_millis()
+            milliseconds(self.patience)
         );
         let progress = [100, 180]
             .map(|status| format!("<recv response=\"{status}\" optional=\"true\"{patience}/>\n"))
@@ -95,7 +95,7 @@ impl LabCall {
                 .to_owned(),
             format!(
                 "<recv request=\"BYE\" timeout=\"{}\" ontimeout=\"leave\"/>\n",
-                self.talk.as_millis()
+                milliseconds(self.talk)
             ),
             ACCEPT_HANGUP.to_owned(),
             "<label id=\"leave\"/>\n".to_owned(),
@@ -113,4 +113,9 @@ impl LabCall {
             steps.concat()
         )
     }
+}
+
+/// SIPp waits without a limit for a timeout of zero.
+fn milliseconds(limit: Duration) -> u128 {
+    limit.as_millis().max(1)
 }
