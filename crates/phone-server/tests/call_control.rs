@@ -824,7 +824,8 @@ async fn shutdown_releases_the_database_before_returning() {
         control.shutdown().await;
         drop(control);
         let database = directory.path().join("phone.sqlite");
-        drop(Store::open(&database).await.unwrap());
+        let opened = Store::open(&database).await.map(drop);
+        assert_eq!(opened.err().map(|error| error.to_string()), None);
     }
 }
 

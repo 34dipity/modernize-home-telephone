@@ -195,11 +195,11 @@ impl Control {
             reconnect: reconnect.clone(),
         };
         let running = actor.run(receiver, stop.clone());
+        let following = follow(gateway, sender, announcer, reconnect, stop);
         tokio::spawn(async move {
-            running.await;
+            tokio::join!(running, following);
             stopped.cancel();
         });
-        tokio::spawn(follow(gateway, sender, announcer, reconnect, stop));
         control
     }
 
