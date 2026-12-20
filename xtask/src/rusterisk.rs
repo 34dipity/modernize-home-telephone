@@ -235,6 +235,10 @@ pub fn prepare_calls(installation: &Path) -> anyhow::Result<()> {
     let sip = fs::read_to_string(directory.join("rusterisk/pjsip.conf"))?;
     let secrets = fs::read_to_string(directory.join("secrets.env"))?;
     let input = installed(&directory, &sip, &secrets)?;
+    // Nobody maintains the settings of a lab, and earlier releases simulated a caller there.
+    if input.lab {
+        return write_calls(&directory, &input);
+    }
     // Every call setting names the listener by itself, and earlier releases wrote other listeners.
     let comparable = |body: &str| {
         let bind = |line: &&str| !line.starts_with("bind=");

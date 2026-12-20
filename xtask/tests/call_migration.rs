@@ -43,6 +43,27 @@ fn an_update_derives_the_call_settings_from_the_previous_installation() {
 }
 
 #[test]
+fn an_earlier_lab_gets_the_call_settings_without_its_simulated_caller() {
+    let root = tempfile::tempdir().unwrap();
+    let config = root.path().join("config");
+    let lab = Configuration {
+        address: "127.0.0.1".parse().unwrap(),
+        lab: true,
+        ..configuration()
+    };
+    installation(root.path());
+    fs::write(config.join("homephone.toml"), "mode = 'lab'\n").unwrap();
+    let mut files = render(&lab).unwrap();
+    let dialplan = files.get_mut("extensions.conf").unwrap();
+    dialplan.push_str("[home-lab]\nexten => _.,1,Answer()\n");
+    fs::remove_dir_all(config.join("rusterisk")).unwrap();
+    write(&config, &files).unwrap();
+    prepare_calls(root.path()).unwrap();
+    let settings = fs::read_to_string(root.path().join(SETTINGS)).unwrap();
+    assert_eq!(settings, call_settings(&lab).unwrap());
+}
+
+#[test]
 fn an_edited_call_setting_survives_the_next_start() {
     let root = tempfile::tempdir().unwrap();
     installation(root.path());
