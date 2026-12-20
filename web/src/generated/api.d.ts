@@ -250,6 +250,8 @@ export interface components {
 		};
 		Maintenance: {
 			enabled: boolean;
+			/** @description Ends each new call, because the gateway stops soon. */
+			refuse_calls?: boolean;
 		};
 		/** @enum {string} */
 		Phase:

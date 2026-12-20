@@ -590,6 +590,10 @@
         "properties": {
           "enabled": {
             "type": "boolean"
+          },
+          "refuse_calls": {
+            "type": "boolean",
+            "description": "Ends each new call, because the gateway stops soon."
           }
         },
         "additionalProperties": false

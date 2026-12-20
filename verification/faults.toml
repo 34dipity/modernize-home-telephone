@@ -1228,6 +1228,13 @@ previous_gap = "The previous health probe checked an application name without ch
 enforcement = "The gateway refuses the event stream, and the real HTTP route must report the failure."
 
 [[cases]]
+source = "crates/phone-server/tests/recovery_faults.rs"
+test = "a_stopping_telephone_ends_each_new_call"
+invariant = "Nobody starts a call between the last busy check and the stop of the gateway."
+previous_gap = "The maintenance tests confirmed that calls ring during a backup, and no test started a call right before the stop."
+enforcement = "The admin interface refuses calls in the same step as the busy check, and the test requires the end of a later call."
+
+[[cases]]
 source = "crates/phone-server/tests/call_gateway.rs"
 test = "the_phone_socket_refuses_a_message_beyond_its_limit"
 invariant = "A phone message can't exceed the declared 512 KiB transport bound."

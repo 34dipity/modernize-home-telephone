@@ -202,6 +202,9 @@ fn require_admin(app: &App, headers: &HeaderMap) -> Result<(), ApiError> {
 #[serde(deny_unknown_fields)]
 struct Maintenance {
     enabled: bool,
+    /// Ends each new call, because the gateway stops soon.
+    #[serde(default)]
+    refuse_calls: bool,
 }
 #[derive(Serialize, ToSchema)]
 struct SnapshotResult {
@@ -214,7 +217,11 @@ async fn maintenance(
     Json(input): Json<Maintenance>,
 ) -> Result<StatusCode, ApiError> {
     require_admin(&app, &headers)?;
-    app.control.maintenance(input.enabled).await?;
+    match (input.enabled, input.refuse_calls) {
+        (true, true) => app.control.refuse_calls().await?,
+        (false, true) => return Err(ApiError::invalid()),
+        (enabled, false) => app.control.maintenance(enabled).await?,
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 #[utoipa::path(post,path="/api/admin/snapshot",responses((status=201,body=SnapshotResult),(status=409,body=ErrorBody)))]
