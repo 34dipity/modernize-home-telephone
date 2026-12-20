@@ -1,5 +1,7 @@
 use crate::{config::Gateway as GatewayConfig, controller::Failure};
-use rusterisk_client::{CallEvents, CallId, CallSnapshot, ChooseDestination, Client, Error};
+use rusterisk_client::{
+    CallEvents, CallId, CallSnapshot, ChooseDestination, Client, Error, MediaRequest,
+};
 use uuid::Uuid;
 
 /// The gateway that carries the calls of the home.
@@ -27,6 +29,11 @@ impl CallGateway {
         };
         let chosen = self.calls.choose_destination(&identity(id)?, &choice).await;
         chosen.map_err(|error| unavailable("choose", &error))
+    }
+
+    pub async fn media(&self, id: Uuid, request: &MediaRequest) -> Result<(), Failure> {
+        let accepted = self.calls.call_media(&identity(id)?, request).await;
+        accepted.map_err(|error| unavailable("media", &error))
     }
 
     /// Ends a call, which can already have ended.

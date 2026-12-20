@@ -1,6 +1,7 @@
 const REQUEST_CAPACITY: usize = 128;
 const READY_WITHIN: Duration = Duration::from_secs(5);
 const RECONNECT_AFTER: Duration = Duration::from_secs(2);
+const HOLD_SOUND: &str = "hold";
 
 use crate::{
     call_gateway::CallGateway,
@@ -15,7 +16,7 @@ use phone_core::{
     home::{BROWSER, EVERY_PHONE, HANDSET},
     plugins::route_with_optional_reception,
 };
-use rusterisk_client::{CallEvent, CallSnapshot, CallState};
+use rusterisk_client::{CallEvent, CallSide, CallSnapshot, CallState, MediaRequest, api::SoundId};
 use std::{sync::Arc, time::Duration};
 use tokio::{
     sync::{broadcast, mpsc, oneshot, watch},
@@ -157,12 +158,34 @@ impl Actor {
         }
         match command {
             Command::Hangup => self.end("local_hangup").await,
-            Command::Answer
-            | Command::Takeover
-            | Command::Hold
-            | Command::Resume
-            | Command::Dtmf { .. } => Err(Failure::InvalidTransition),
+            Command::Hold => {
+                let side = self.outside()?;
+                let sound = SoundId::try_from(HOLD_SOUND.to_owned()).ok();
+                let hold = MediaRequest::Hold { side, sound };
+                self.gateway.media(id, &hold).await?;
+                self.transition(Action::Hold, "state").await
+            }
+            Command::Resume => {
+                let resume = MediaRequest::Resume {
+                    side: self.outside()?,
+                };
+                self.gateway.media(id, &resume).await?;
+                self.transition(Action::Resume, "state").await
+            }
+            Command::Answer | Command::Takeover | Command::Dtmf { .. } => {
+                Err(Failure::InvalidTransition)
+            }
         }
+    }
+
+    /// The side of the call that the telephone line carries.
+    fn outside(&self) -> Result<CallSide, Failure> {
+        let active = self.active.as_ref().ok_or(Failure::NotFound)?;
+        Ok(if active.call.direction == "outbound" {
+            CallSide::Destination
+        } else {
+            CallSide::Source
+        })
     }
 
     fn deadline(&self) -> Option<Instant> {

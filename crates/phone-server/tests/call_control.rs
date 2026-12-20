@@ -276,3 +276,24 @@ async fn a_second_call_ends_while_the_line_is_busy() {
     let third = home.offer(LINE, NUMBER);
     assert_eq!(home.next("ringing").await.id, third);
 }
+
+use serde_json::json;
+
+#[tokio::test]
+async fn a_hold_plays_music_to_the_outside_person() {
+    for (from, side) in [(LINE, "source"), (HANDSET, "destination")] {
+        let mut home = Home::start().await;
+        let id = home.connected(from).await;
+        let held = home.control.command(id, Command::Hold).await.unwrap();
+        assert_eq!(held.phase, Phase::Held);
+        let resumed = home.control.command(id, Command::Resume).await.unwrap();
+        assert_eq!(resumed.phase, Phase::Connected);
+        assert_eq!(
+            home.gateway.media(id),
+            [
+                json!({"operation": "hold", "side": side, "sound": "hold"}),
+                json!({"operation": "resume", "side": side}),
+            ]
+        );
+    }
+}
