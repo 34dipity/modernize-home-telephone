@@ -109,7 +109,7 @@ systemctl --user enable --now homephone.service
 ```
 
 The manager uses Podman's bounded file logger and Docker's rotated JSON logger.
-The public `stop` operation first quiesces admission and refuses an active call.
+The public `stop` operation starts maintenance and refuses while a person is on a call.
 For an operator restart, run `stop` and continue to `boot` only after a successful stop.
 Keep administrative recovery available independently of the telephone service.
 
@@ -125,7 +125,9 @@ NAS audio requires a separate NAS backup alongside the preserved archive configu
 Take the NAS backup right after the app backup without deleting calls in between, as the [recording guide](recordings.md) describes.
 Store backups as private artifacts.
 The manager refuses backup during an active call and refuses to overwrite an existing destination.
-It quiesces new calls, creates a consistent SQLite snapshot, verifies the file inventory, and resumes after publication.
+It creates a consistent SQLite snapshot during maintenance, verifies the file inventory, and resumes after publication.
+The phones still ring during maintenance, and the history omits those calls.
+An update keeps the old version when such a call starts during its backup.
 
 ```sh
 ./homephone backup --directory ./telephone --output ./backups/before-update
