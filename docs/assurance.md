@@ -352,6 +352,14 @@ The admission test makes the history refuse that exact row and observes that the
 The gateway then rings the handset after its own deadline, and the next call enters the history.
 The server counts each call of the gateway, with or without a row, and refuses maintenance until the last one ends.
 
+An idle line at the last check can carry a call before the gateway stops.
+The server therefore refuses new calls in the same step as the check, and it stays until the gateway stopped.
+The stop test requires this order, and the admin test requires the end of a call that starts after the check.
+
+A saved call can wait for its destination after the server restarts or connects again.
+The server now continues the call with the same identity, where the busy rule of a second call ended it.
+Each ringing has one limit, even when the history refuses its row or the gateway started it alone.
+
 Logical call completion and physical resource release have different lifetimes.
 A failed gateway hangup can leave an external channel present after the history row says that the call ended.
 The quarantine contract retains ownership during that interval, refuses another owner, and protects the recording from deletion or retention work.

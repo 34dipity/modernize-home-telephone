@@ -17,15 +17,15 @@ The telephone server builds each call from the channels of the Asterisk REST Int
 
 Use the gateway's Rust client at the commit that builds the gateway image.
 Take the gateway's call identity instead of [channel fingerprints](consume-gateway-ingress-identities-before-publishing-calls.md).
-Keep separate settings and data for each gateway, so a rollback finds its own files.
+Back up separate settings and data for each gateway, so a rollback finds its own files.
 Offer incoming calls to every phone, and let the handset ring when the server is away.
 After a reconnection, continue the recorded call that the gateway lists.
-End a second call while the line is busy.
+End a call on a busy line or right before a stop.
 Count the recording limit of an adopted call from its start.
 
 ## Alternatives
 
-Staying on version 0.1.0 keeps the tested server but retains four source patches.
+Version 0.1.0 is tested but needs four source patches.
 A separate client in this repository avoids a Git dependency but can drift from the gateway.
 
 ## Consequences

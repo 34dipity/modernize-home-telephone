@@ -109,7 +109,8 @@ systemctl --user enable --now homephone.service
 ```
 
 The manager uses Podman's bounded file logger and Docker's rotated JSON logger.
-The public `stop` operation starts maintenance and refuses while a person is on a call.
+The public `stop` operation refuses while a person is on a call.
+From this check until the gateway stopped, the server ends each new call.
 For an operator restart, run `stop` and continue to `boot` only after a successful stop.
 Keep administrative recovery available independently of the telephone service.
 
@@ -120,14 +121,16 @@ Configuration and static assets must pass startup checks before the installation
 
 ## Preserve and recover data
 
-Backups contain credentials, call metadata, locally stored recordings, and gateway spool files.
+Backups contain credentials, call metadata, locally stored recordings, gateway spool files, and the data that the gateway keeps for itself.
 NAS audio requires a separate NAS backup alongside the preserved archive configuration and receipts.
 Take the NAS backup right after the app backup without deleting calls in between, as the [recording guide](recordings.md) describes.
 Store backups as private artifacts.
 The manager refuses backup during an active call and refuses to overwrite an existing destination.
 It creates a consistent SQLite snapshot during maintenance, verifies the file inventory, and resumes after publication.
 The phones still ring during maintenance, and the history omits those calls.
-An update keeps the old version when such a call starts during its backup.
+An update keeps the old version when such a call starts during its backup and continues after it.
+From its last check until the old gateway stopped, the server ends each new call.
+A failed candidate stops even during a call, because the earlier version has to return.
 
 ```sh
 ./homephone backup --directory ./telephone --output ./backups/before-update
