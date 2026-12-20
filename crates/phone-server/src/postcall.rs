@@ -3,7 +3,8 @@ const PCM_SAMPLE_BITS: u16 = 16;
 #[cfg(feature = "plugin-ai")]
 const PROVIDER_REQUEST_SECONDS: u64 = 120;
 const LAST_RETRY_ATTEMPT: u32 = 7;
-const MAX_RECORDING_BYTES: u64 = 536870912;
+const BYTES_PER_SECOND: u64 = 16000;
+const MAX_HEADER_BYTES: u64 = 4096;
 const PRIVATE_FILE_MODE: u32 = 0o600;
 #[cfg(feature = "plugin-ai")]
 const MAX_SUMMARY_INPUT_BYTES: usize = 1048576;
@@ -80,6 +81,24 @@ fn validate_recording(path: &Path) -> anyhow::Result<()> {
         "truncated recording"
     );
     Ok(())
+}
+/// Keeps the beginning of a recording that the gateway stopped too late.
+fn shorten_recording(path: &Path, allowed: u64) -> anyhow::Result<()> {
+    use std::io::{Seek, SeekFrom, Write};
+    let reader = hound::WavReader::open(path)?;
+    if u64::from(reader.duration()) * 2 <= allowed {
+        return Ok(());
+    }
+    let start = reader.into_inner().stream_position()?;
+    let end = start + allowed;
+    let mut file = std::fs::OpenOptions::new().write(true).open(path)?;
+    ensure!(file.metadata()?.len() >= end, "truncated recording");
+    file.set_len(end)?;
+    for (position, size) in [(4, end - 8), (start - 4, allowed)] {
+        file.seek(SeekFrom::Start(position))?;
+        file.write_all(&u32::try_from(size)?.to_le_bytes())?;
+    }
+    Ok(file.sync_all()?)
 }
 fn clear_job_error(call: &mut Call) {
     if matches!(
@@ -407,11 +426,7 @@ impl Processor {
             return Ok(JobOutcome::Complete);
         }
         if matches!(call.recording, Recording::Pending) {
-            let maximum = self
-                .config
-                .recording
-                .as_ref()
-                .map_or(MAX_RECORDING_BYTES, |recording| recording.maximum_bytes());
+            let allowed = self.config.recording_limit().as_secs() * BYTES_PER_SECOND;
             let directory = self.config.data_dir.join("recordings");
             tokio::fs::create_dir_all(&directory).await?;
             let final_path = directory.join(format!("{id}.wav"));
@@ -427,12 +442,6 @@ impl Processor {
             }
             if !tokio::fs::try_exists(&final_path).await? {
                 let response = self.gateway.recording(&format!("hp-{id}")).await?;
-                ensure!(
-                    response
-                        .content_length()
-                        .is_none_or(|length| length <= maximum),
-                    "recording exceeds download limit"
-                );
                 let _partial = PartialRecording(partial.clone());
                 let mut options = tokio::fs::OpenOptions::new();
                 options.create(true).truncate(true).write(true);
@@ -442,19 +451,23 @@ impl Processor {
                 }
                 let mut file = options.open(&partial).await?;
                 let mut stream = response.bytes_stream();
-                let mut size = 0_u64;
-                while let Some(chunk) = stream.next().await {
-                    let chunk = chunk?;
-                    size = size
-                        .checked_add(u64::try_from(chunk.len())?)
-                        .context("recording size overflow")?;
-                    ensure!(size <= maximum, "recording exceeds download limit");
+                let mut room = usize::try_from(allowed + MAX_HEADER_BYTES)?;
+                while room > 0
+                    && let Some(chunk) = stream.next().await
+                {
+                    let mut chunk = chunk?;
+                    chunk.truncate(room);
+                    room -= chunk.len();
                     file.write_all(&chunk).await?;
                 }
                 file.sync_all().await?;
                 drop(file);
                 let validate = partial.clone();
-                tokio::task::spawn_blocking(move || validate_recording(&validate)).await??;
+                let checked = move || {
+                    shorten_recording(&validate, allowed)?;
+                    validate_recording(&validate)
+                };
+                tokio::task::spawn_blocking(checked).await??;
                 tokio::fs::rename(&partial, &final_path).await?;
                 let synced = directory.clone();
                 tokio::task::spawn_blocking(move || std::fs::File::open(synced)?.sync_all())

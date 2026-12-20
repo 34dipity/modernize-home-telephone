@@ -398,6 +398,43 @@ async fn stalled_cloud_inference_cannot_block_recording_capture_or_quota_enforce
 }
 
 #[tokio::test]
+async fn a_recording_past_its_limit_keeps_the_allowed_beginning() {
+    const LIMIT: usize = 8000;
+    let samples: Vec<i16> = (0..LIMIT * 2).map(|sample| sample as i16).collect();
+    let long = recording(&samples);
+    let app = Router::new().route(
+        "/rusterisk/recordings/{name}/archive",
+        get(|| async { long }),
+    );
+    let one_second = |config: &mut Config| {
+        config.recording = Some(phone_server::config::CallRecording {
+            enabled: true,
+            max_seconds: 1,
+            gateway_spool_dir: config.data_dir.join("spool"),
+            nas: None,
+        });
+    };
+    let (processor, store, root, server) = fixture_with(app, one_second).await;
+    let call = finished();
+    store.save(&call, "ended", now()).await.unwrap();
+    let captured = processor.capture(call.id).await;
+    server.abort();
+    captured.unwrap();
+    let path = root.path().join(format!("recordings/{}.wav", call.id));
+    let expected = recording(&samples[..LIMIT]);
+    assert!(
+        tokio::fs::read(path).await.unwrap() == expected,
+        "other audio"
+    );
+    assert_eq!(
+        store.get(call.id).await.unwrap().unwrap().recording,
+        Recording::Available {
+            bytes: expected.len() as u64
+        }
+    );
+}
+
+#[tokio::test]
 async fn a_captured_recording_leaves_the_gateway() {
     const GENERATION: &str = r#""0123456789abcdef0123456789abcdef""#;
     let released = Arc::new(std::sync::atomic::AtomicBool::new(false));
