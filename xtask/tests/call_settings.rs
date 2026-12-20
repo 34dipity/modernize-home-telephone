@@ -107,3 +107,26 @@ fn both_phones_can_dial_every_outside_number() {
         BTreeSet::from(["+", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"])
     );
 }
+
+#[test]
+fn the_gateway_lets_the_telephone_server_end_unanswered_calls_first() {
+    let settings = settings("192.0.2.10", false);
+    for (kind, number) in [
+        ("extensions", "201"),
+        ("extensions", "202"),
+        ("groups", "200"),
+    ] {
+        assert_eq!(settings[kind][number]["timeout"].as_integer(), Some(60));
+    }
+    let application = &settings["applications"]["homephone"];
+    assert_eq!(application["media"].as_bool(), Some(true));
+    assert_eq!(
+        strings(&application["destinations"]),
+        BTreeSet::from(["200", "201"])
+    );
+    assert_eq!(settings["management"]["read_only"].as_bool(), Some(false));
+    assert_ne!(
+        settings["management"]["username"].as_str(),
+        Some("homephone")
+    );
+}

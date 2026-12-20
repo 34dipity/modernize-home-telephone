@@ -21,6 +21,8 @@ fn phones_reach(address: IpAddr, lab: bool) -> bool {
 const HANDSET: &str = "201";
 const BROWSER: &str = "202";
 const EVERY_PHONE: &str = "200";
+// The telephone server ends an unanswered call earlier, so this limit applies while it is away.
+const RING_SECONDS: u16 = 60;
 // The telephone adapter calls this name for every call from the outside line.
 const INCOMING: &str = "home";
 
@@ -43,20 +45,30 @@ pub fn call_settings(config: &Configuration<'_>) -> anyhow::Result<String> {
 http = "127.0.0.1:8088"
 audio_ports = {{ first = 10000, last = 10099 }}
 
+[management]
+username = "homephone-recordings"
+password = "{server}"
+read_only = false
+
 [applications.homephone]
 password = "{server}"
+destinations = ["{EVERY_PHONE}", "{HANDSET}"]
+media = true
 
 [extensions.{HANDSET}]
 username = "handset"
 password = "{gateway}"
+timeout = {RING_SECONDS}
 
 [extensions.{BROWSER}]
 username = "browser"
 password = "{browser}"
 webrtc = true
+timeout = {RING_SECONDS}
 
 [groups.{EVERY_PHONE}]
 members = ["{HANDSET}", "{BROWSER}"]
+timeout = {RING_SECONDS}
 
 [trunks.fxo]
 username = "fxo"
