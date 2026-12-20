@@ -236,3 +236,15 @@ async fn a_person_who_leaves_ends_the_call() {
         assert_eq!(events.len(), if talking { 4 } else { 3 });
     }
 }
+
+#[tokio::test]
+async fn an_unanswered_call_stops_ringing() {
+    for from in [LINE, HANDSET] {
+        let mut home = Home::with(|config| config.timers.ringing_seconds = 1).await;
+        let id = home.offer(from, NUMBER);
+        let ended = home.next("ended").await;
+        assert_eq!(ended.reason.as_deref(), Some("no_answer"), "{from}");
+        home.until("the phones keep ringing", |home| !home.gateway.live(id))
+            .await;
+    }
+}

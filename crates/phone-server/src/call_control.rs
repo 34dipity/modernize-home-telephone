@@ -17,7 +17,10 @@ use phone_core::{
 };
 use rusterisk_client::{CallEvent, CallSnapshot, CallState};
 use std::{sync::Arc, time::Duration};
-use tokio::sync::{broadcast, mpsc, watch};
+use tokio::{
+    sync::{broadcast, mpsc, watch},
+    time::Instant,
+};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -84,6 +87,16 @@ impl Control {
 
 struct Active {
     call: Call,
+    answer_by: Option<Instant>,
+}
+
+impl Active {
+    fn offered(call: Call) -> Self {
+        Self {
+            call,
+            answer_by: None,
+        }
+    }
 }
 
 struct Actor {
@@ -99,6 +112,12 @@ impl Actor {
         loop {
             let request = tokio::select! {
                 () = stop.cancelled() => break,
+                () = expired(self.deadline()) => {
+                    if let Err(error) = self.expire().await {
+                        tracing::warn!(operation = "call_deadline", code = "expiry_failed", %error);
+                    }
+                    continue;
+                }
                 request = receiver.recv() => request,
             };
             match request {
@@ -113,6 +132,14 @@ impl Actor {
                 None => break,
             }
         }
+    }
+
+    fn deadline(&self) -> Option<Instant> {
+        self.active.as_ref()?.answer_by
+    }
+
+    async fn expire(&mut self) -> Result<(), Failure> {
+        self.end("no_answer").await
     }
 
     async fn event(&mut self, event: CallEvent) -> Result<(), Failure> {
@@ -135,10 +162,9 @@ impl Actor {
                 ..Call::offered(offered.number.clone(), "outbound".into(), now())
             };
             self.publish(&call, "incoming").await?;
-            self.active = Some(Active { call });
+            self.active = Some(Active::offered(call));
             self.gateway.choose(id, &offered.number).await?;
-            self.transition(Action::Ring, "dialing").await?;
-            return Ok(());
+            return self.ring("dialing").await;
         }
         let caller = if valid_number(&offered.caller) {
             offered.caller
@@ -153,12 +179,20 @@ impl Actor {
         let rules = self.store.settings().await?.rules;
         let rule = rules.get(&call.caller).copied().unwrap_or_default();
         self.publish(&call, "incoming").await?;
-        self.active = Some(Active { call });
+        self.active = Some(Active::offered(call));
         if route_with_optional_reception(rule.into(), false) == Route::End {
             return self.end("number_blocked").await;
         }
         self.gateway.choose(id, EVERY_PHONE).await?;
-        self.transition(Action::Ring, "ringing").await?;
+        self.ring("ringing").await
+    }
+
+    async fn ring(&mut self, kind: &str) -> Result<(), Failure> {
+        self.transition(Action::Ring, kind).await?;
+        let patience = Duration::from_secs(self.config.timers.ringing_seconds.into());
+        if let Some(active) = &mut self.active {
+            active.answer_by = Some(Instant::now() + patience);
+        }
         Ok(())
     }
 
@@ -210,6 +244,7 @@ impl Actor {
             .apply(action)
             .map_err(|_| Failure::InvalidTransition)?;
         active.call.phase = phase.into();
+        active.answer_by = None;
         let call = active.call.clone();
         self.publish(&call, kind).await?;
         Ok(call)
@@ -224,6 +259,14 @@ impl Actor {
 
 fn identity(call: &CallSnapshot) -> Result<Uuid, Failure> {
     Uuid::parse_str(call.id.as_str()).map_err(|_| Failure::InvalidInput)
+}
+
+/// Waits for a deadline, or forever without one.
+async fn expired(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline).await,
+        None => std::future::pending().await,
+    }
 }
 
 /// Passes each event of the gateway to the actor, and connects again after a lost stream.
