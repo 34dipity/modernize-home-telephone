@@ -317,10 +317,24 @@ struct Departure {
     directory: PathBuf,
     line: &'static Line,
     steps: String,
+    requested: bool,
+}
+impl Departure {
+    /// Requires the departure, which an abandoned fixture only attempts.
+    fn complete(mut self) -> anyhow::Result<()> {
+        self.request()
+            .context("the telephone kept its registration")
+    }
+    fn request(&mut self) -> anyhow::Result<()> {
+        self.requested = true;
+        self.line.request(&self.directory, &self.steps)
+    }
 }
 impl Drop for Departure {
     fn drop(&mut self) {
-        if let Err(error) = self.line.request(&self.directory, &self.steps) {
+        if !self.requested
+            && let Err(error) = self.request()
+        {
             eprintln!("SIPp fixture kept its registration: {error:#}");
         }
     }
@@ -330,7 +344,7 @@ impl Drop for Departure {
 struct Registered {
     // The telephone frees its ports before the departure needs them.
     telephone: Telephone,
-    _departure: Departure,
+    departure: Departure,
 }
 impl Registered {
     fn new(
@@ -350,12 +364,18 @@ impl Registered {
             directory: directory.to_owned(),
             line: departure,
             steps: self::departure(user, password),
+            requested: false,
         };
         let role = ["-sf", &format!("/artifacts/{file}")];
         Ok(Self {
             telephone: Telephone::answer(directory, line, &role, limit)?,
-            _departure: departure,
+            departure,
         })
+    }
+    fn finish(self, directory: &Path, limit: Duration) -> anyhow::Result<()> {
+        self.telephone.finish(directory, limit)?;
+        drop(self.telephone);
+        self.departure.complete()
     }
 }
 
@@ -376,8 +396,9 @@ impl Carrier {
         let lines = [&CARRIER_REGISTRATION, &CARRIER_LINE, &CARRIER_DEPARTURE];
         Registered::new(directory, "fxo", password, lines, &behavior, "120s").map(Self)
     }
-    pub fn finish(&self, directory: &Path) -> anyhow::Result<()> {
-        self.0.telephone.finish(directory, COMPLETION)
+    /// Waits for the end of the call, and unregisters the telephone line.
+    pub fn finish(self, directory: &Path) -> anyhow::Result<()> {
+        self.0.finish(directory, COMPLETION)
     }
 }
 
@@ -400,9 +421,9 @@ impl Handset {
         let lines = [&HANDSET_REGISTRATION, &HANDSET_LINE, &HANDSET_DEPARTURE];
         Registered::new(directory, "handset", password, lines, behavior, "60s").map(Self)
     }
-    /// Waits for the end of the call, which a patient caller can delay.
-    pub fn finish(&self, directory: &Path) -> anyhow::Result<()> {
-        self.0.telephone.finish(directory, CALLER_SETUP)
+    /// Waits for the end of the call, which a patient caller can delay, and unregisters the handset.
+    pub fn finish(self, directory: &Path) -> anyhow::Result<()> {
+        self.0.finish(directory, CALLER_SETUP)
     }
 }
 
@@ -551,6 +572,19 @@ fn the_gateway_never_meets_the_same_dialog_again() {
         "a transaction identity refuses {first}"
     );
     assert_ne!(Some(first), dialog());
+}
+
+#[cfg(test)]
+#[test]
+fn a_telephone_that_cannot_leave_fails_its_fixture() {
+    let directory = tempfile::tempdir().unwrap();
+    let departure = Departure {
+        directory: directory.path().join("missing"),
+        line: &HANDSET_DEPARTURE,
+        steps: String::new(),
+        requested: false,
+    };
+    assert!(departure.complete().is_err());
 }
 
 #[cfg(test)]
