@@ -413,7 +413,7 @@ impl Actor {
 
     fn deletable(&self, id: Uuid) -> Result<(), Failure> {
         let active = self.active.as_ref();
-        if active.is_some_and(|active| active.call.id == id) {
+        if active.is_some_and(|active| active.call.id == id) || self.live.contains(&id) {
             Err(Failure::Busy)
         } else {
             Ok(())

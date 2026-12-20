@@ -1025,8 +1025,13 @@ async fn a_restarted_server_repeats_the_hangup_that_the_gateway_refused() {
     let refused = home.control.command(id, Command::Hangup).await;
     assert!(refused.is_err(), "{refused:?}");
     let home = home.restart(|_| {}).await;
+    let kept = home.control.deletable(id).await.is_err();
     home.gateway.accept();
     assert!(ends(&home.gateway, id).await);
+    assert_eq!(
+        (kept, home.control.deletable(id).await.is_ok()),
+        (true, true)
+    );
 }
 
 #[tokio::test]
