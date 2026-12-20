@@ -2,11 +2,19 @@ const REQUEST_CAPACITY: usize = 128;
 const READY_WITHIN: Duration = Duration::from_secs(5);
 const RECONNECT_AFTER: Duration = Duration::from_secs(2);
 
-use crate::{call_gateway::CallGateway, config::Config, store::Store};
-use rusterisk_client::CallEvent;
+use crate::{
+    call_gateway::CallGateway,
+    config::Config,
+    controller::{Failure, now},
+    model::{Call, Event},
+    store::Store,
+};
+use phone_core::{Action, home::EVERY_PHONE};
+use rusterisk_client::{CallEvent, CallSnapshot};
 use std::{sync::Arc, time::Duration};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{broadcast, mpsc, watch};
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 enum Request {
     Event(CallEvent),
@@ -28,6 +36,7 @@ impl Drop for Interface {
 #[derive(Clone)]
 pub struct Control {
     pub store: Store,
+    pub events: broadcast::Sender<Event>,
     inner: Arc<Interface>,
 }
 
@@ -37,6 +46,7 @@ impl Control {
         let (ready, readiness) = watch::channel(false);
         let stop = CancellationToken::new();
         let control = Self {
+            events: store.events.clone(),
             store,
             inner: Arc::new(Interface {
                 sender: sender.clone(),
@@ -44,7 +54,13 @@ impl Control {
                 stop: stop.clone(),
             }),
         };
-        tokio::spawn(Actor { ready }.run(receiver, stop.clone()));
+        let actor = Actor {
+            gateway: gateway.clone(),
+            store: control.store.clone(),
+            ready,
+            active: None,
+        };
+        tokio::spawn(actor.run(receiver, stop.clone()));
         tokio::spawn(follow(gateway, sender, stop));
         control
     }
@@ -60,19 +76,30 @@ impl Control {
     }
 }
 
+struct Active {
+    call: Call,
+}
+
 struct Actor {
+    gateway: CallGateway,
+    store: Store,
     ready: watch::Sender<bool>,
+    active: Option<Active>,
 }
 
 impl Actor {
-    async fn run(self, mut receiver: mpsc::Receiver<Request>, stop: CancellationToken) {
+    async fn run(mut self, mut receiver: mpsc::Receiver<Request>, stop: CancellationToken) {
         loop {
             let request = tokio::select! {
                 () = stop.cancelled() => break,
                 request = receiver.recv() => request,
             };
             match request {
-                Some(Request::Event(event)) => self.event(&event),
+                Some(Request::Event(event)) => {
+                    if let Err(error) = self.event(event).await {
+                        tracing::warn!(operation = "gateway_event", code = "event_failed", %error);
+                    }
+                }
                 Some(Request::Lost) => {
                     self.ready.send_replace(false);
                 }
@@ -81,11 +108,50 @@ impl Actor {
         }
     }
 
-    fn event(&self, event: &CallEvent) {
-        if let CallEvent::Snapshot { .. } = event {
-            self.ready.send_replace(true);
+    async fn event(&mut self, event: CallEvent) -> Result<(), Failure> {
+        match event {
+            CallEvent::Snapshot { .. } => {
+                self.ready.send_replace(true);
+                Ok(())
+            }
+            CallEvent::Incoming { call } => self.offer(call).await,
+            CallEvent::Updated { .. }
+            | CallEvent::RecordingFinished { .. }
+            | CallEvent::Digit { .. } => Ok(()),
         }
     }
+
+    async fn offer(&mut self, offered: CallSnapshot) -> Result<(), Failure> {
+        let id = identity(&offered)?;
+        let call = Call {
+            id,
+            ..Call::offered(offered.caller, "inbound".into(), now())
+        };
+        self.publish(&call, "incoming").await?;
+        self.active = Some(Active { call });
+        self.gateway.choose(id, EVERY_PHONE).await?;
+        self.transition(Action::Ring, "ringing").await
+    }
+
+    async fn transition(&mut self, action: Action, kind: &str) -> Result<(), Failure> {
+        let active = self.active.as_mut().ok_or(Failure::NotFound)?;
+        let phase = phone_core::Phase::from(active.call.phase)
+            .apply(action)
+            .map_err(|_| Failure::InvalidTransition)?;
+        active.call.phase = phase.into();
+        let call = active.call.clone();
+        self.publish(&call, kind).await
+    }
+
+    async fn publish(&self, call: &Call, kind: &str) -> Result<(), Failure> {
+        let event = self.store.save(call, kind, now()).await?;
+        tracing::info!(operation = "call_state", call_id = %call.id, phase = ?call.phase, event = kind, event_id = event.id);
+        Ok(())
+    }
+}
+
+fn identity(call: &CallSnapshot) -> Result<Uuid, Failure> {
+    Uuid::parse_str(call.id.as_str()).map_err(|_| Failure::InvalidInput)
 }
 
 /// Passes each event of the gateway to the actor, and connects again after a lost stream.

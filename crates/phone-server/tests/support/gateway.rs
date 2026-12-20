@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 use tokio::sync::broadcast;
 
@@ -107,6 +108,48 @@ impl Gateway {
 
     pub fn requests(&self) -> Vec<Request> {
         self.shared.calls.lock().unwrap().requests.clone()
+    }
+
+    /// The destinations that the telephone server chose for a call.
+    pub fn choices(&self, id: uuid::Uuid) -> Vec<String> {
+        let path = format!("/calls/{id}/destination");
+        let chosen = self.requests().into_iter();
+        chosen
+            .filter(|request| request.method == Method::PUT && request.path == path)
+            .map(|request| request.body["destination"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    /// The audio operations that the telephone server requested for a call.
+    pub fn media(&self, id: uuid::Uuid) -> Vec<Value> {
+        let path = format!("/calls/{id}/media");
+        let media = self.requests().into_iter();
+        media
+            .filter(|request| request.path == path)
+            .map(|request| request.body)
+            .collect()
+    }
+
+    pub async fn wait_choice(&self, id: uuid::Uuid) {
+        let chosen = async {
+            while self.choices(id).is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let chosen = tokio::time::timeout(Duration::from_secs(5), chosen).await;
+        assert!(chosen.is_ok(), "no destination for {id}");
+    }
+
+    /// Ends a call without an event, as a gateway does after its restart.
+    pub fn forget(&self, id: uuid::Uuid) {
+        let mut calls = self.shared.calls.lock().unwrap();
+        calls.live.remove(&id.to_string());
+    }
+
+    /// Stops the gateway together with its event streams.
+    pub fn stop(&self) {
+        self.server.abort();
+        self.disconnect();
     }
 
     pub fn live(&self, id: uuid::Uuid) -> bool {
