@@ -16,7 +16,7 @@ export function Preferences({
 }): ReactElement {
 	const [settings, setSettings] = useState<Settings | null>(null);
 	const [number, setNumber] = useState("");
-	const [rule, setRule] = useState<"allow" | "block" | "screen">("screen");
+	const [rule, setRule] = useState<"allow" | "block">("allow");
 	const [saved, setSaved] = useState(false);
 	const enablePush = async (): Promise<void> => {
 		const key = status?.vapid_public_key;
@@ -48,7 +48,6 @@ export function Preferences({
 				<h2 id="settings-title">設定</h2>
 				<span>電話の受け付けと保存</span>
 			</div>
-			<p>迷惑電話と迷惑電話の疑いは、AIの判定後に切断します。</p>
 			{!settings ? (
 				<button
 					type="button"
@@ -122,15 +121,9 @@ export function Preferences({
 							value={rule}
 							onChange={(event): void => {
 								const value = event.target.value;
-								if (
-									value === "allow" ||
-									value === "block" ||
-									value === "screen"
-								)
-									setRule(value);
+								if (value === "allow" || value === "block") setRule(value);
 							}}
 						>
-							<option value="screen">AIが受け付ける</option>
 							<option value="allow">電話機を呼び出す</option>
 							<option value="block">着信を拒否する</option>
 						</select>
@@ -139,12 +132,7 @@ export function Preferences({
 					{Object.entries(settings.rules).map(([number, rule]) => (
 						<div className="rule" key={number}>
 							<span>
-								{number} ·{" "}
-								{rule === "allow"
-									? "直接呼び出す"
-									: rule === "block"
-										? "着信を拒否"
-										: "AI受付"}
+								{number} · {rule === "block" ? "着信を拒否" : "直接呼び出す"}
 							</span>
 							<button
 								type="button"

@@ -64,3 +64,14 @@ test("a connected call offers keypad tones without reading text aloud", (): void
 		screen.queryByLabelText("相手へ読み上げる文章"),
 	).not.toBeInTheDocument();
 });
+
+test("the lab offers one incoming call without asking how an AI would judge it", (): void => {
+	show([]);
+	expect(
+		screen.getByRole("button", { name: "仮想回線から着信させる" }),
+	).toBeInTheDocument();
+	expect(screen.queryByLabelText("着信の種類")).not.toBeInTheDocument();
+	expect(
+		screen.getByText("外部の電話回線と有料APIを使わず、着信を確認できます。"),
+	).toBeInTheDocument();
+});
