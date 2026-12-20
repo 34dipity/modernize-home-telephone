@@ -329,7 +329,6 @@ impl Actor {
                 self.gateway.media(id, &tones).await?;
                 Ok(call)
             }
-            Command::Answer | Command::Takeover => Err(Failure::InvalidTransition),
         }
     }
 

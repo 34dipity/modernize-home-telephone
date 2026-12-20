@@ -160,20 +160,6 @@ export function Calls({
 						{active.direction === "inbound" ? "着信" : "発信"}
 					</p>
 					<div className="actions">
-						{active.phase === "ringing" && (
-							<button
-								type="button"
-								disabled={busy || !available}
-								onClick={(): void => {
-									void perform(async () => {
-										await browserPhone.prepareTakeover();
-										await phoneStore.command(active.id, { action: "takeover" });
-									});
-								}}
-							>
-								ブラウザーへ引き継ぐ
-							</button>
-						)}
 						{active.phase === "connected" && (
 							<button
 								type="button"

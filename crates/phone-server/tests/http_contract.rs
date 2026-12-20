@@ -127,14 +127,16 @@ async fn identity_headers_require_loopback_and_delegate_user_authorization_to_th
 }
 
 #[tokio::test]
-async fn a_request_to_read_text_aloud_is_not_a_call_command() {
+async fn the_service_knows_no_command_that_the_gateway_decides() {
+    const SPEAK: &str = r#"{"action":"speak","text":"読み上げ"}"#;
+    const ANSWER: &str = r#"{"action":"answer"}"#;
+    const TAKEOVER: &str = r#"{"action":"takeover"}"#;
     let (app, _dir) = app(false).await;
     for (command, expected) in [
         ("{\"action\":\"hangup\"}", StatusCode::NOT_FOUND),
-        (
-            "{\"action\":\"speak\",\"text\":\"読み上げ\"}",
-            StatusCode::UNPROCESSABLE_ENTITY,
-        ),
+        (SPEAK, StatusCode::UNPROCESSABLE_ENTITY),
+        (ANSWER, StatusCode::UNPROCESSABLE_ENTITY),
+        (TAKEOVER, StatusCode::UNPROCESSABLE_ENTITY),
     ] {
         let mut request = request(
             &format!("/api/calls/{}/commands", uuid::Uuid::nil()),

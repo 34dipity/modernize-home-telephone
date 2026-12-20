@@ -11,7 +11,6 @@ import {
 import type { SipCredentials } from "./contracts";
 
 const SIP_BUSY_HERE = 486;
-const TAKEOVER_WINDOW_MS = 10000;
 
 export interface BrowserState {
 	readonly phase:
@@ -31,7 +30,6 @@ export class BrowserPhone {
 	private registerer: Registerer | undefined;
 	private session: Session | undefined;
 	private audio: HTMLAudioElement | undefined;
-	private acceptUntil = 0;
 	private state: BrowserState = {
 		phase: "offline",
 		muted: false,
@@ -81,10 +79,6 @@ export class BrowserPhone {
 					}
 					this.bind(invitation);
 					this.publish({ phase: "incoming" });
-					if (Date.now() <= this.acceptUntil) {
-						this.acceptUntil = 0;
-						void this.answer().catch(() => this.publish({ phase: "error" }));
-					}
 				},
 				onDisconnect: (): void => this.publish({ phase: "error" }),
 			},
@@ -139,12 +133,6 @@ export class BrowserPhone {
 		this.publish({ phase: "dialing" });
 		await session.accept();
 	}
-	async prepareTakeover(): Promise<void> {
-		if (!this.agent) throw new Error("ブラウザー通話を有効にしてください。");
-		const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-		for (const track of stream.getTracks()) track.stop();
-		this.acceptUntil = Date.now() + TAKEOVER_WINDOW_MS;
-	}
 	async dial(number: string): Promise<void> {
 		if (!this.agent || this.session)
 			throw new Error("ブラウザー通話の接続を確認してください。");
@@ -185,7 +173,6 @@ export class BrowserPhone {
 		else if (session instanceof Inviter) await session.cancel();
 	}
 	async disable(): Promise<void> {
-		this.acceptUntil = 0;
 		try {
 			await this.hangup();
 			await this.registerer?.unregister();

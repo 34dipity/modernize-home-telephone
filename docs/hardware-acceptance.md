@@ -38,7 +38,7 @@ Place another call from the same number and require a distinct record.
 When using ntfy, require one notification containing the expected caller identity for each attempt.
 Exclude connection-test notifications from the call count.
 
-Answer a separate call and observe the caller number, intelligible audio in both directions, intended handset ringing, and browser takeover.
+Answer a separate call and observe the caller number, intelligible audio in both directions, and ringing of the handset and the browser together.
 A connected state doesn't establish that a person answered or that audio worked.
 End separate calls from each side, verify that `FXO` returns to idle, and place another call.
 Exercise handset and browser outgoing calls to an ordinary test destination and verify `DTMF` with a destination that reports the received digits.

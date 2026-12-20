@@ -175,9 +175,7 @@ impl NotificationReceipt {
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
-    Answer,
     Hangup,
-    Takeover,
     Hold,
     Resume,
     Dtmf { digits: String },

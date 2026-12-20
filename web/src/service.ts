@@ -153,8 +153,6 @@ export class PhoneStore {
 	command = (id: string, command: Command): Promise<Call> =>
 		request(`/calls/${id}/commands`, callSchema, "POST", command);
 	call = (id: string): Promise<Call> => request(`/calls/${id}`, callSchema);
-	originate = (number: string): Promise<Call> =>
-		request("/calls", callSchema, "POST", { number });
 	settings = (): Promise<Settings> => request("/settings", settingsSchema);
 	saveSettings = (settings: Settings): Promise<Settings> =>
 		request("/settings", settingsSchema, "PUT", settings);
