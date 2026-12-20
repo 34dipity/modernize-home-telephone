@@ -383,3 +383,31 @@ async fn stalled_cloud_inference_cannot_block_recording_capture_or_quota_enforce
         "cloud latency blocked local recording capture"
     );
 }
+
+#[tokio::test]
+async fn a_captured_recording_leaves_the_gateway() {
+    const GENERATION: &str = r#""0123456789abcdef0123456789abcdef""#;
+    let released = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let observed = released.clone();
+    let release = move |headers: axum::http::HeaderMap| async move {
+        let matches = headers.get("if-match").is_some_and(|tag| tag == GENERATION);
+        observed.store(matches, std::sync::atomic::Ordering::SeqCst);
+        StatusCode::NO_CONTENT
+    };
+    let archive = get(|| async { ([("etag", GENERATION)], wav()) }).delete(release);
+    let router = Router::new().route("/rusterisk/recordings/{name}/archive", archive);
+    let (processor, store, _root, server) = fixture(router, false).await;
+    let call = finished();
+    store.save(&call, "ended", now()).await.unwrap();
+    processor.capture(call.id).await.unwrap();
+    processor.cleanup_recordings().await.unwrap();
+    server.abort();
+    assert!(released.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(
+        store
+            .recording_cleanup(u64::MAX >> 1)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
