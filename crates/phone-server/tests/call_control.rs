@@ -506,3 +506,16 @@ async fn a_conversation_survives_a_lost_event_stream() {
     let ended = home.control.command(id, Command::Hangup).await.unwrap();
     assert_eq!(ended.reason.as_deref(), Some("local_hangup"));
 }
+
+#[tokio::test]
+async fn a_call_that_ended_without_the_stream_ends_after_the_reconnection() {
+    let mut home = Home::start().await;
+    let id = home.connected(LINE).await;
+    home.gateway.forget(id);
+    home.gateway.disconnect();
+    let ended = home.next("ended").await;
+    assert_eq!(ended.reason.as_deref(), Some("gateway_disconnected"));
+    home.control.wait_ready().await.unwrap();
+    let next = home.offer(LINE, NUMBER);
+    assert_eq!(home.next("ringing").await.id, next);
+}

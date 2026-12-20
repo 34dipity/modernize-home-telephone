@@ -295,10 +295,7 @@ impl Actor {
 
     async fn event(&mut self, event: CallEvent) -> Result<(), Failure> {
         match event {
-            CallEvent::Snapshot { .. } => {
-                self.ready.send_replace(true);
-                Ok(())
-            }
+            CallEvent::Snapshot { calls } => self.reconcile(&calls).await,
             CallEvent::Incoming { call } => self.offer(call).await,
             CallEvent::Updated { call } => self.update(&call).await,
             CallEvent::RecordingFinished { id, stored, .. } if !stored => {
@@ -306,6 +303,18 @@ impl Actor {
             }
             CallEvent::RecordingFinished { .. } | CallEvent::Digit { .. } => Ok(()),
         }
+    }
+
+    /// Compares the line with the calls that the gateway still has.
+    async fn reconcile(&mut self, calls: &[CallSnapshot]) -> Result<(), Failure> {
+        if let Some(active) = self.active.as_ref().filter(|active| !active.unsaved) {
+            let id = active.call.id.to_string();
+            if calls.iter().all(|call| call.id.as_str() != id) {
+                self.end("gateway_disconnected").await?;
+            }
+        }
+        self.ready.send_replace(true);
+        Ok(())
     }
 
     /// Marks a recording that the gateway never stored, during the call or after its end.
