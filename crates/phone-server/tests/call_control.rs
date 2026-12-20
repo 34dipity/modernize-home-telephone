@@ -1103,6 +1103,38 @@ async fn maintenance_waits_for_a_call_that_started_without_the_server() {
 }
 
 #[tokio::test]
+async fn nobody_starts_a_call_before_the_gateway_stops() {
+    let mut home = Home::start().await;
+    home.control.maintenance(true).await.unwrap();
+    home.control.refuse_calls().await.unwrap();
+    assert!(!home.control.ready());
+    assert!(home.control.initialized());
+    for from in [LINE, HANDSET] {
+        let id = home.offer(from, NUMBER);
+        home.until("a call stays in the gateway", |home| !home.gateway.live(id))
+            .await;
+        assert!(home.gateway.choices(id).is_empty(), "{from}");
+    }
+    assert!(home.control.store.calls().await.unwrap().is_empty());
+    home.control.maintenance(false).await.unwrap();
+    let next = home.offer(LINE, NUMBER);
+    assert_eq!(home.next("ringing").await.id, next);
+}
+
+#[tokio::test]
+async fn the_gateway_never_stops_during_a_call_without_a_history() {
+    let home = Home::start().await;
+    home.control.maintenance(true).await.unwrap();
+    let id = home.offer(LINE, NUMBER);
+    home.gateway.wait_choice(id).await;
+    let busy = home.control.refuse_calls().await;
+    assert!(matches!(busy, Err(Failure::Busy)), "{busy:?}");
+    let outgoing = home.offer(HANDSET, NUMBER);
+    home.gateway.wait_choice(outgoing).await;
+    assert_eq!(home.gateway.choices(outgoing), [NUMBER]);
+}
+
+#[tokio::test]
 async fn a_blocked_number_stays_blocked_during_maintenance() {
     let home = Home::start().await;
     let settings = Settings {

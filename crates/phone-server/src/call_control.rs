@@ -57,14 +57,25 @@ enum Request {
         command: Command,
         reply: oneshot::Sender<Result<Call, Failure>>,
     },
-    Maintenance {
-        enabled: bool,
+    Serve {
+        service: Service,
         reply: oneshot::Sender<Result<(), Failure>>,
     },
     Deletable {
         id: Uuid,
         reply: oneshot::Sender<Result<(), Failure>>,
     },
+}
+
+/// How the server treats a new call.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Service {
+    /// The call enters the history.
+    Open,
+    /// The call rings without a history.
+    Maintenance,
+    /// The call ends, because the gateway stops soon.
+    Closing,
 }
 
 struct Interface {
@@ -136,7 +147,11 @@ impl Control {
             ready,
             known,
             stream: 0,
-            maintenance: start.maintenance,
+            service: if start.maintenance {
+                Service::Maintenance
+            } else {
+                Service::Open
+            },
             transcripts: start.transcripts,
             active: None,
             live: HashSet::new(),
@@ -171,8 +186,22 @@ impl Control {
     }
 
     pub async fn maintenance(&self, enabled: bool) -> Result<(), Failure> {
+        let service = if enabled {
+            Service::Maintenance
+        } else {
+            Service::Open
+        };
+        self.serve(service).await
+    }
+
+    /// Enters maintenance, and ends each new call until the maintenance ends.
+    pub async fn refuse_calls(&self) -> Result<(), Failure> {
+        self.serve(Service::Closing).await
+    }
+
+    async fn serve(&self, service: Service) -> Result<(), Failure> {
         let (reply, result) = oneshot::channel();
-        let request = Request::Maintenance { enabled, reply };
+        let request = Request::Serve { service, reply };
         let sent = self.inner.sender.send(request).await;
         sent.map_err(|_| Failure::Unavailable)?;
         result.await.map_err(|_| Failure::Unavailable)?
@@ -255,7 +284,7 @@ struct Actor {
     known: watch::Sender<Option<u64>>,
     /// The event stream that the last event came from.
     stream: u64,
-    maintenance: bool,
+    service: Service,
     transcripts: bool,
     active: Option<Active>,
     /// Every call of the gateway, with or without a history.
@@ -295,8 +324,8 @@ impl Actor {
                 Some(Request::Command { id, command, reply }) => {
                     let _ = reply.send(self.command(id, command).await);
                 }
-                Some(Request::Maintenance { enabled, reply }) => {
-                    let _ = reply.send(self.maintain(enabled));
+                Some(Request::Serve { service, reply }) => {
+                    let _ = reply.send(self.serve(service));
                 }
                 Some(Request::Deletable { id, reply }) => {
                     let _ = reply.send(self.deletable(id));
@@ -306,11 +335,12 @@ impl Actor {
         }
     }
 
-    fn maintain(&mut self, enabled: bool) -> Result<(), Failure> {
-        if enabled && (self.active.is_some() || !self.live.is_empty()) {
+    fn serve(&mut self, service: Service) -> Result<(), Failure> {
+        let busy = self.active.is_some() || !self.live.is_empty();
+        if busy && service != Service::Open {
             return Err(Failure::Busy);
         }
-        self.maintenance = enabled;
+        self.service = service;
         let known = self.known.borrow().is_some();
         self.open(known);
         Ok(())
@@ -417,7 +447,7 @@ impl Actor {
     /// Accepts calls and recording jobs while the gateway is known and no maintenance runs.
     /// Whoever waits for the readiness then finds the jobs in the matching state.
     fn open(&self, known: bool) {
-        let ready = known && !self.maintenance;
+        let ready = known && self.service == Service::Open;
         self.store.pause_background(!ready);
         self.known.send_replace(known.then_some(self.stream));
         self.ready.send_replace(ready);
@@ -517,6 +547,9 @@ impl Actor {
 
     async fn offer(&mut self, offered: CallSnapshot) -> Result<(), Failure> {
         let id = parse(offered.id.as_str())?;
+        if self.service == Service::Closing {
+            return self.hang_up(id).await;
+        }
         let active = self.active.as_ref().map(|active| &active.call);
         let known = active.is_some_and(|call| call.id == id && call.phase != Phase::Ended);
         if !known && active.is_some_and(|call| self.live.contains(&call.id)) {
@@ -535,7 +568,7 @@ impl Actor {
             return self.route(blocked).await;
         }
         // An ended call can still wait for the history after it freed the line.
-        if self.maintenance || self.active.is_some() {
+        if self.service == Service::Maintenance || self.active.is_some() {
             let destination = if dialed { &number } else { HANDSET };
             return if blocked {
                 self.hang_up(id).await
