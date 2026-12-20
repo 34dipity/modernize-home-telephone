@@ -744,3 +744,22 @@ async fn a_blocked_number_stays_blocked_during_maintenance() {
     .await;
     assert!(home.gateway.choices(id).is_empty());
 }
+
+#[tokio::test]
+async fn a_candidate_server_starts_in_maintenance() {
+    let gateway = Gateway::start().await;
+    let directory = tempfile::tempdir().unwrap();
+    let (config, client, store) = parts(&gateway, directory.path(), |_| {}).await;
+    let control = Control::start_quiesced(config, client, store, true);
+    let reconciled = async {
+        while !control.initialized() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(PATIENCE, reconciled).await.unwrap();
+    assert!(!control.ready());
+    assert!(control.store.background_paused());
+    control.maintenance(false).await.unwrap();
+    assert!(control.ready());
+    control.shutdown().await;
+}

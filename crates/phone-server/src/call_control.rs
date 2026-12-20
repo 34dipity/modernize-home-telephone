@@ -71,6 +71,16 @@ pub struct Control {
 
 impl Control {
     pub fn start(config: Config, gateway: CallGateway, store: Store) -> Self {
+        Self::start_quiesced(config, gateway, store, false)
+    }
+
+    /// Starts under maintenance when another server still answers the calls.
+    pub fn start_quiesced(
+        config: Config,
+        gateway: CallGateway,
+        store: Store,
+        maintenance: bool,
+    ) -> Self {
         store.pause_background(true);
         let (sender, receiver) = mpsc::channel(REQUEST_CAPACITY);
         let (ready, readiness) = watch::channel(false);
@@ -94,7 +104,7 @@ impl Control {
             store: control.store.clone(),
             ready,
             initialized,
-            maintenance: false,
+            maintenance,
             active: None,
         };
         let running = actor.run(receiver, stop.clone());
