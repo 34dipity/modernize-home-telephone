@@ -568,3 +568,36 @@ async fn a_call_that_waits_for_the_server_rings_after_the_connection() {
     assert_eq!(gateway.choices(id), ["200"]);
     control.shutdown().await;
 }
+
+impl Home {
+    /// Starts the telephone server again on the same data.
+    async fn restart(self, edit: impl FnOnce(&mut Config)) -> Self {
+        self.control.shutdown().await;
+        let Self {
+            gateway,
+            directory,
+            control,
+            ..
+        } = self;
+        drop(control);
+        let control = connect(&gateway, directory.path(), edit).await;
+        control.wait_ready().await.unwrap();
+        Self {
+            events: control.events.subscribe(),
+            gateway,
+            control,
+            directory,
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_restarted_server_closes_a_call_that_the_gateway_no_longer_has() {
+    let mut home = Home::start().await;
+    let id = home.connected(LINE).await;
+    home.gateway.forget(id);
+    let home = home.restart(|_| {}).await;
+    let ended = home.stored(id).await.unwrap();
+    assert_eq!(ended.phase, Phase::Ended);
+    assert_eq!(ended.reason.as_deref(), Some("service_restart"));
+}

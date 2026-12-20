@@ -330,6 +330,9 @@ impl Actor {
                 self.end("gateway_disconnected").await?;
             }
         }
+        if self.active.is_none() {
+            self.store.recover(now()).await?;
+        }
         self.ready.send_replace(true);
         for call in calls {
             if call.state == CallState::AwaitingDestination {
