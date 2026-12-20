@@ -284,15 +284,21 @@ struct Active {
 /// The call that holds the line, with or without a history.
 struct Line {
     id: Uuid,
-    /// The limit of a ringing without a history.
-    answer_by: Option<Instant>,
+    ringing: Ringing,
+}
+
+/// The first ringing of a call without a history.
+enum Ringing {
+    Awaited,
+    Until(Instant),
+    Over,
 }
 
 impl Line {
     fn of(id: Uuid) -> Self {
         Self {
             id,
-            answer_by: None,
+            ringing: Ringing::Awaited,
         }
     }
 }
@@ -480,7 +486,9 @@ impl Actor {
         });
         let rejected = self.rejected.iter().map(|(id, at)| (*at, Due::Reject(*id)));
         let line = self.line.iter().filter_map(|line| {
-            let answer = line.answer_by?;
+            let Ringing::Until(answer) = line.ringing else {
+                return None;
+            };
             Some((answer, Due::Unanswered(line.id)))
         });
         active.chain(rejected).chain(line).min_by_key(|(at, _)| *at)
@@ -490,7 +498,8 @@ impl Actor {
         match due {
             Due::Reject(id) => self.reject(id).await,
             Due::Unanswered(id) => {
-                self.line = Some(Line::of(id));
+                let ringing = Ringing::Over;
+                self.line = Some(Line { id, ringing });
                 self.reject(id).await
             }
             Due::Close => self.close().await,
@@ -730,15 +739,19 @@ impl Actor {
         let Some(line) = line.filter(|line| active != Some(line.id)) else {
             return;
         };
-        match state {
-            CallState::Calling | CallState::Ringing => {
-                line.answer_by.get_or_insert(answer_by);
+        match (state, &line.ringing) {
+            (CallState::Calling | CallState::Ringing, Ringing::Awaited) => {
+                line.ringing = Ringing::Until(answer_by);
             }
-            CallState::Answered
-            | CallState::Connected
-            | CallState::Ended
-            | CallState::Interrupted => line.answer_by = None,
-            CallState::AwaitingDestination | CallState::Routing => {}
+            (
+                CallState::Answered
+                | CallState::Connected
+                | CallState::Ended
+                | CallState::Interrupted,
+                _,
+            ) => line.ringing = Ringing::Over,
+            (CallState::Calling | CallState::Ringing, Ringing::Until(_) | Ringing::Over)
+            | (CallState::AwaitingDestination | CallState::Routing, _) => {}
         }
     }
 

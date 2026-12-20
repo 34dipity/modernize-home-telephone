@@ -366,6 +366,10 @@ async fn an_answer_without_a_history_ends_the_ringing_limit() {
     home.gateway.update(id, "answered");
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert!(home.gateway.live(id));
+    home.gateway.update(id, "connected");
+    home.gateway.update(id, "ringing");
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(home.gateway.live(id));
 }
 
 #[tokio::test]
