@@ -62,6 +62,7 @@ The gateway listens for the HT813 on the same address, so set the HT813 SIP serv
 Earlier releases wrote `bind=0.0.0.0:5060` to `config/rusterisk/pjsip.conf`, and the gateway ended each answered call after 32 seconds.
 An update keeps that file, so write the complete setting with your address, such as `bind=192.0.2.10:5060` for IPv4 or `bind=[2001:db8::10]:5060` for IPv6.
 Restart the service while the line is idle.
+The `doctor` command fails until the installed setting names an address that phones can use.
 Rusterisk serves the Asterisk REST Interface (ARI) on loopback port 8088.
 The gateway reads `config/rusterisk` and stores recorded wave files under `spool/recording`.
 Use the administration executable from the candidate package when upgrading an Asterisk installation.

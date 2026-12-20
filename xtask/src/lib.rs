@@ -15,6 +15,7 @@ pub mod bundle;
 pub mod check;
 pub mod console;
 pub mod container;
+pub mod diagnosis;
 pub mod fault_catalog;
 pub mod manager;
 pub mod operations;

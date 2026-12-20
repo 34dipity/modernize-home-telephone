@@ -56,9 +56,63 @@ fn the_production_gateway_listens_on_the_address_it_gives_to_phones() {
         "127.0.0.1",
         "::1",
         "255.255.255.255",
+        "::ffff:0.0.0.0",
+        "::ffff:224.0.0.1",
+        "::ffff:127.0.0.1",
+        "::ffff:255.255.255.255",
     ] {
         assert!(sip(address).is_err(), "{address}");
     }
+}
+
+#[test]
+fn an_installed_phone_listener_needs_an_address_that_phones_can_use() {
+    let installed = |bind: &str| {
+        format!(
+            "[udp]\ntype=transport\nprotocol=udp\n{bind}\n[ws]\ntype=transport\nprotocol=ws\nbind=0.0.0.0\n"
+        )
+    };
+    for bind in [
+        "bind=192.0.2.10:5060",
+        "bind = 192.0.2.10 ; the Ethernet address",
+        "bind=[2001:db8::10]:5060",
+        "bind=2001:db8::10",
+    ] {
+        for lab in [false, true] {
+            xtask::rusterisk::check_phone_listener(&installed(bind), lab).unwrap();
+        }
+    }
+    for bind in [
+        "bind=127.0.0.1:5060",
+        "bind=[::1]:5060",
+        "bind=[::ffff:127.0.0.1]:5060",
+    ] {
+        xtask::rusterisk::check_phone_listener(&installed(bind), true).unwrap();
+        assert!(
+            xtask::rusterisk::check_phone_listener(&installed(bind), false).is_err(),
+            "{bind}"
+        );
+    }
+    for bind in [
+        "bind=0.0.0.0:5060",
+        "bind=0.0.0.0",
+        "bind=[::]:5060",
+        "bind=::",
+        "bind=[::ffff:0.0.0.0]:5060",
+        "bind=224.0.0.1:5060",
+        "bind=255.255.255.255:5060",
+        "bind=gateway",
+        "",
+    ] {
+        let error = xtask::rusterisk::check_phone_listener(&installed(bind), true).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("config/rusterisk/pjsip.conf"),
+            "{bind}: {error:#}"
+        );
+    }
+    assert!(xtask::rusterisk::check_phone_listener("", true).is_err());
+    let duplicate = installed("bind=192.0.2.10:5060").repeat(2);
+    assert!(xtask::rusterisk::check_phone_listener(&duplicate, true).is_err());
 }
 
 #[test]

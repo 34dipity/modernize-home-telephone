@@ -10,13 +10,18 @@ use std::{
 
 const SIP_PORT: u16 = 5060;
 
+fn phones_reach(address: IpAddr, lab: bool) -> bool {
+    let address = address.to_canonical();
+    (lab || !address.is_loopback())
+        && !address.is_unspecified()
+        && !address.is_multicast()
+        && address != IpAddr::V4(Ipv4Addr::BROADCAST)
+}
+
 pub fn render(config: &Configuration<'_>) -> anyhow::Result<BTreeMap<String, String>> {
     crate::asterisk::validate_credentials(config)?;
     ensure!(
-        !config.address.is_unspecified()
-            && !config.address.is_multicast()
-            && config.address != IpAddr::V4(Ipv4Addr::BROADCAST)
-            && (config.lab || !config.address.is_loopback()),
+        phones_reach(config.address, config.lab),
         "the gateway needs an address that phones can reach"
     );
     let listen = if config.lab {
@@ -75,6 +80,43 @@ pub fn render(config: &Configuration<'_>) -> anyhow::Result<BTreeMap<String, Str
     ]))
 }
 
+/// Rejects an installed phone listener whose address phones can't use.
+pub fn check_phone_listener(sip: &str, lab: bool) -> anyhow::Result<()> {
+    let mut sections: Vec<BTreeMap<&str, &str>> = Vec::new();
+    for line in sip.lines() {
+        let line = line.split(';').next().unwrap_or_default().trim();
+        if line.starts_with('[') {
+            sections.push(BTreeMap::new());
+        } else if let (Some(section), Some((key, value))) =
+            (sections.last_mut(), line.split_once('='))
+        {
+            section.insert(key.trim(), value.trim());
+        }
+    }
+    let mut listeners = sections.iter().filter(|section| {
+        section.get("type") == Some(&"transport") && section.get("protocol") == Some(&"udp")
+    });
+    let listener = listeners
+        .next()
+        .context("config/rusterisk/pjsip.conf has no phone listener")?;
+    ensure!(
+        listeners.next().is_none(),
+        "config/rusterisk/pjsip.conf has more than one phone listener"
+    );
+    let bind = listener.get("bind").copied().unwrap_or_default();
+    let address = bind
+        .parse::<SocketAddr>()
+        .map(|address| address.ip())
+        .or_else(|_| bind.parse::<IpAddr>())
+        .ok()
+        .filter(|address| phones_reach(*address, lab));
+    ensure!(
+        address.is_some(),
+        "phones can't use bind={bind} in config/rusterisk/pjsip.conf, and the gateway ends each answered call after 32 seconds; set bind to the gateway's own address"
+    );
+    Ok(())
+}
+
 pub fn write(directory: &Path, files: &BTreeMap<String, String>) -> anyhow::Result<()> {
     let target = directory.join("rusterisk");
     let staging = directory.join(format!(".rusterisk-{}.partial", uuid::Uuid::new_v4()));
@@ -90,6 +132,14 @@ pub fn write(directory: &Path, files: &BTreeMap<String, String>) -> anyhow::Resu
         return finish_cleanup(result, fs::remove_dir_all(staging));
     }
     result
+}
+
+pub fn is_lab(installation: &toml::Value) -> anyhow::Result<bool> {
+    match installation.get("mode").and_then(toml::Value::as_str) {
+        Some("lab") => Ok(true),
+        Some("production") => Ok(false),
+        _ => anyhow::bail!("unknown telephone installation mode"),
+    }
 }
 
 pub fn prepare_existing(directory: &Path) -> anyhow::Result<()> {
@@ -119,11 +169,7 @@ pub fn prepare_existing(directory: &Path) -> anyhow::Result<()> {
         Err(error) => return Err(error.into()),
     }
     let boot: toml::Value = toml::from_str(&fs::read_to_string(directory.join("homephone.toml"))?)?;
-    let lab = match boot.get("mode").and_then(toml::Value::as_str) {
-        Some("lab") => true,
-        Some("production") => false,
-        _ => anyhow::bail!("unknown telephone installation mode"),
-    };
+    let lab = is_lab(&boot)?;
     let secrets = fs::read_to_string(directory.join("secrets.env"))?;
     let credential = |key: &str| -> anyhow::Result<&str> {
         let mut values = secrets

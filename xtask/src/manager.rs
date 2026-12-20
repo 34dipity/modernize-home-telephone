@@ -1042,21 +1042,44 @@ pub fn require_lab(directory: &Path) -> anyhow::Result<()> {
 }
 pub fn doctor(directory: &Path) -> anyhow::Result<()> {
     let installation = Installation::open(directory)?;
-    let images = verify_images(&installation.release).is_ok();
-    let healthy = installation.health().is_ok();
-    let (app, gateway) = installation.names();
-    let containers =
-        installation.container(&app)?.is_some() && installation.container(&gateway)?.is_some();
+    let images = verify_images(&installation.release);
+    let service = installation.health();
+    let containers = containers_present(&installation);
+    let listener = phone_listener(&installation);
     println!(
         "{}",
         serde_json::to_string_pretty(
-            &serde_json::json!({"instance_id":installation.id,"healthy":healthy,"images_verified":images,"containers_present":containers,"interrupted_update":journal_path(&installation.directory)?.exists(),"hardware_acceptance":"pending"})
+            &serde_json::json!({"instance_id":installation.id,"healthy":service.is_ok(),"images_verified":images.is_ok(),"containers_present":containers.is_ok(),"phone_listener_usable":listener.is_ok(),"interrupted_update":journal_path(&installation.directory)?.exists(),"hardware_acceptance":"pending"})
         )?
     );
-    ensure!(
-        images && healthy && containers,
-        "installation diagnostics found an unavailable component"
-    );
+    crate::diagnosis::verdict([
+        ("images", images),
+        ("service", service),
+        ("containers", containers),
+        ("phone listener", listener),
+    ])
+}
+fn phone_listener(installation: &Installation) -> anyhow::Result<()> {
+    if installation.release.schema != RUSTERISK_RELEASE_SCHEMA {
+        return Ok(());
+    }
+    let read = |name| {
+        let path = installation.directory.join(name);
+        std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))
+    };
+    let config: toml::Value = toml::from_str(&read("config/homephone.toml")?)?;
+    // The app runs as a lab when the configuration names no mode.
+    let lab = config.get("mode").is_none() || crate::rusterisk::is_lab(&config)?;
+    crate::rusterisk::check_phone_listener(&read("config/rusterisk/pjsip.conf")?, lab)
+}
+fn containers_present(installation: &Installation) -> anyhow::Result<()> {
+    let (app, gateway) = installation.names();
+    for name in [app, gateway] {
+        ensure!(
+            installation.container(&name)?.is_some(),
+            "{name} is missing"
+        );
+    }
     Ok(())
 }
 pub fn restore(backup: &Path, directory: &Path) -> anyhow::Result<()> {

@@ -9,6 +9,10 @@ const PASSWORD: &str = "gatewayAuthenticationFixture";
 const ARI_PASSWORD: &str = "ariAuthenticationFixture";
 const CALLER: &str = "0312345678";
 const PHONE_ADDRESS: &str = "192.0.2.10";
+// A telephone sends its ACK and BYE to this Contact, while SIPp always sends to the address that it dialed.
+const ANSWER: &str = r#"<recv response="200"><action><ereg regexp="sip:([^@]*@)?127[.]0[.]0[.]1:15060[;&gt;]" search_in="hdr" header="Contact:" check_it="true" assign_to="contact"/></action></recv>
+<Reference variables="contact"/>
+"#;
 
 pub fn check_channel(
     value: &serde_json::Value,
@@ -157,8 +161,10 @@ fn scenario(
             if !register {
                 steps += "<recv response=\"100\" optional=\"true\"/>\n<recv response=\"180\" optional=\"true\"/>\n";
             }
-            steps += "<recv response=\"200\"/>\n";
-            if !register {
+            if register {
+                steps += "<recv response=\"200\"/>\n";
+            } else {
+                steps += ANSWER;
                 steps += &message("ACK", 2, user, password, false, false);
                 steps += "<pause milliseconds=\"1000\"/>\n";
                 steps += &message("BYE", 3, user, password, false, false);
