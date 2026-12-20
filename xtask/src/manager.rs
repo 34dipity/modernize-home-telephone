@@ -839,7 +839,12 @@ impl crate::update_flow::Port for Replacement {
         self.installation.maintenance(true)
     }
     fn backup(&mut self) -> anyhow::Result<()> {
-        self.installation.backup(&self.backup)?;
+        self.installation.backup(&self.backup)
+    }
+    fn quiet(&mut self) -> anyhow::Result<()> {
+        self.installation.refuse_calls()
+    }
+    fn arm(&mut self) -> anyhow::Result<()> {
         atomic_json(
             &journal_path(&self.installation.directory)?,
             &Journal {
@@ -849,9 +854,6 @@ impl crate::update_flow::Port for Replacement {
                 committed: false,
             },
         )
-    }
-    fn quiet(&mut self) -> anyhow::Result<()> {
-        self.installation.refuse_calls()
     }
     fn stop(&mut self) -> anyhow::Result<()> {
         self.installation.stop_containers()
