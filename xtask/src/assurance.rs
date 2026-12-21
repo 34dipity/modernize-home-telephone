@@ -143,6 +143,7 @@ pub fn check_mutants(value: &serde_json::Value, sources: &[&str]) -> anyhow::Res
 struct RuntimeNames {
     ghost: bool,
 }
+const NEGATIVE_CONTROL: &str = "negative_control_rejects_a_reopened_call";
 pub fn check_harnesses(source: &str, names: &[String]) -> anyhow::Result<()> {
     struct Assumptions {
         expressions: Vec<syn::Expr>,
@@ -182,15 +183,13 @@ pub fn check_harnesses(source: &str, names: &[String]) -> anyhow::Result<()> {
     let mut inventory = BTreeSet::new();
     for item in &parsed.items {
         if let syn::Item::Fn(function) = item {
-            if function.sig.ident == "negative_control_rejects_lost_ownership" {
+            if function.sig.ident == NEGATIVE_CONTROL {
                 let expected: syn::Block = syn::parse_quote!({
-                    let owner = CallId::new(1).unwrap();
-                    let line = Line::default().acquire(owner).unwrap();
-                    assert!(line.owner().is_none());
+                    assert!(Phase::Ended.apply(Action::Ring).is_ok());
                 });
                 ensure!(
                     *function.block == expected,
-                    "negative ownership control changed"
+                    "negative terminal call control changed"
                 );
             }
             let mut assumptions = Assumptions {
@@ -216,7 +215,7 @@ pub fn check_harnesses(source: &str, names: &[String]) -> anyhow::Result<()> {
                         .segments
                         .last()
                         .is_some_and(|segment| segment.ident == "proof")
-            }) && function.sig.ident != "negative_control_rejects_lost_ownership"
+            }) && function.sig.ident != NEGATIVE_CONTROL
             {
                 inventory.insert(format!("proofs::{}", function.sig.ident));
             }
@@ -803,7 +802,7 @@ pub fn inside(check: Check) -> anyhow::Result<()> {
                         "--features",
                         "proof-negative-control",
                         "--harness",
-                        "negative_control_rejects_lost_ownership",
+                        NEGATIVE_CONTROL,
                         "-Z",
                         "loop-contracts",
                         "-Z",
@@ -824,11 +823,11 @@ pub fn inside(check: Check) -> anyhow::Result<()> {
                     && results[0]["status"] == "Failure"
                     && results[0]["checks"]
                         .as_array()
-                        .is_some_and(|checks| checks.iter().any(|check| check["status"]
-                            == "Failure"
-                            && check["category"] == "assertion"
-                            && check["function"]
-                                == "proofs::negative_control_rejects_lost_ownership")),
+                        .is_some_and(|checks| checks
+                            .iter()
+                            .any(|check| check["status"] == "Failure"
+                                && check["category"] == "assertion"
+                                && check["function"] == format!("proofs::{NEGATIVE_CONTROL}"))),
                 "the negative control did not fail for its intended assertion"
             );
             reject_broken_parser(

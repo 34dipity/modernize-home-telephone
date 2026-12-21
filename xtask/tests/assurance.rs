@@ -43,8 +43,8 @@ fn proof_inventory_and_assumptions_are_source_bound() {
     assert!(
         xtask::assurance::check_harnesses(
             &source.replace(
-                "assert!(line.owner().is_none());",
-                "assert!(line.owner().is_some());"
+                "assert!(Phase::Ended.apply(Action::Ring).is_ok());",
+                "assert!(Phase::Ended.apply(Action::Ring).is_err());"
             ),
             &names
         )

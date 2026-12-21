@@ -192,10 +192,8 @@ fn every_call_transition_has_its_declared_precondition() {
 
 #[cfg(feature = "proof-negative-control")]
 #[kani::proof]
-fn negative_control_rejects_lost_ownership() {
-    let owner = CallId::new(1).unwrap();
-    let line = Line::default().acquire(owner).unwrap();
-    assert!(line.owner().is_none());
+fn negative_control_rejects_a_reopened_call() {
+    assert!(Phase::Ended.apply(Action::Ring).is_ok());
 }
 
 #[kani::proof]
