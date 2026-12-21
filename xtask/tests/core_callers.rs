@@ -40,3 +40,17 @@ fn a_core_method_needs_a_production_caller_of_its_own_type() {
         ["Kind::idle", "Line::acquire"]
     );
 }
+#[test]
+fn a_call_inside_a_macro_counts_as_a_production_caller() {
+    let core = [(
+        "",
+        "pub fn decide() -> bool { true }\npub struct Kind;\nimpl Kind {\n    pub fn check(&self) -> bool { true }\n}\npub fn unused() {}\n",
+    )];
+    let production = [
+        "use phone_core::Kind;\nfn run(kind: &Kind) {\n    let _ = vec![Entry { ok: phone_core::decide() }; usize::from(kind.check())];\n    println!(\"{}\", unused);\n}\n",
+    ];
+    assert_eq!(
+        xtask::assurance::uncalled_decisions(&core, &production).unwrap(),
+        ["unused"]
+    );
+}

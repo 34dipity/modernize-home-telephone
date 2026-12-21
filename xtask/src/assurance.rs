@@ -355,6 +355,51 @@ impl CoreUses {
         self.imports
             .insert(alias.to_string(), format!("{prefix}{name}"));
     }
+    fn path(&mut self, names: &[String]) {
+        let Some((first, rest)) = names.split_first() else {
+            return;
+        };
+        let root = match first.as_str() {
+            "phone_core" => Some(first.clone()),
+            _ => self.imports.get(first).cloned(),
+        };
+        if let Some(mut full) = root {
+            self.items.insert(full.clone());
+            for name in rest {
+                full = format!("{full}::{name}");
+                self.items.insert(full.clone());
+            }
+        }
+        self.calls.extend(names.last().cloned());
+    }
+    /// Reads paths from macro arguments, which the syntax tree keeps as unparsed tokens.
+    fn tokens(&mut self, mut cursor: syn::buffer::Cursor<'_>) {
+        let (mut names, mut colons) = (vec![], 0);
+        while !cursor.eof() {
+            if let Some((ident, next)) = cursor.ident() {
+                if colons != 2 {
+                    self.path(&std::mem::take(&mut names));
+                }
+                (names, colons, cursor) = ([names, vec![ident.to_string()]].concat(), 0, next);
+                continue;
+            }
+            if let Some((punct, next)) = cursor.punct()
+                && punct.as_char() == ':'
+            {
+                (colons, cursor) = (colons + 1, next);
+                continue;
+            }
+            self.path(&std::mem::take(&mut names));
+            colons = 0;
+            if let Some((inner, _, _, next)) = cursor.any_group() {
+                self.tokens(inner);
+                cursor = next;
+            } else if let Some((_, next)) = cursor.token_tree() {
+                cursor = next;
+            }
+        }
+        self.path(&names);
+    }
 }
 impl<'ast> Visit<'ast> for CoreUses {
     fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
@@ -372,28 +417,17 @@ impl<'ast> Visit<'ast> for CoreUses {
         self.import("", &item.tree);
     }
     fn visit_path(&mut self, path: &'ast syn::Path) {
-        let mut names = path
+        let names: Vec<_> = path
             .segments
             .iter()
-            .map(|segment| segment.ident.to_string());
-        let first = names.next().unwrap_or_default();
-        let root = match first.as_str() {
-            "phone_core" => Some(first),
-            _ => self.imports.get(&first).cloned(),
-        };
-        if let Some(mut full) = root {
-            self.items.insert(full.clone());
-            for name in names {
-                full = format!("{full}::{name}");
-                self.items.insert(full.clone());
-            }
-        }
-        self.calls.extend(
-            path.segments
-                .last()
-                .map(|segment| segment.ident.to_string()),
-        );
+            .map(|segment| segment.ident.to_string())
+            .collect();
+        self.path(&names);
         syn::visit::visit_path(self, path);
+    }
+    fn visit_macro(&mut self, call: &'ast syn::Macro) {
+        self.tokens(syn::buffer::TokenBuffer::new2(call.tokens.clone()).begin());
+        syn::visit::visit_macro(self, call);
     }
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
         self.calls.insert(call.method.to_string());
