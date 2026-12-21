@@ -11,7 +11,6 @@ pub mod plugins;
 pub mod update;
 
 pub const MAX_DIAL_NUMBER_BYTES: usize = 32;
-const PCMU_BYTES_PER_MILLISECOND: u64 = 8;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CallId(u64);
@@ -206,43 +205,6 @@ pub fn recording_capacity(used: u64, pending: u64, maximum: u64, limit: u64, fre
         && used
             .checked_add(reserved)
             .is_some_and(|total| total <= limit)
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct Playback {
-    sent: u64,
-    acknowledged: u64,
-}
-
-impl Playback {
-    pub const fn total_bytes(self) -> u64 {
-        self.sent
-    }
-    pub const fn acknowledged_bytes(self) -> u64 {
-        self.acknowledged
-    }
-    pub fn sent(self, bytes: u64) -> Result<Self, Refusal> {
-        match self.sent.checked_add(bytes) {
-            Some(sent) => Ok(Self { sent, ..self }),
-            None => Err(Refusal::Overflow),
-        }
-    }
-    pub fn acknowledge(self, bytes: u64) -> Result<Self, Refusal> {
-        if bytes >= self.acknowledged && bytes <= self.sent {
-            Ok(Self {
-                acknowledged: bytes,
-                ..self
-            })
-        } else {
-            Err(Refusal::InvalidAcknowledgement)
-        }
-    }
-    pub fn played_ms(self) -> u64 {
-        self.acknowledged / PCMU_BYTES_PER_MILLISECOND
-    }
-    pub fn queued_bytes(self) -> u64 {
-        self.sent - self.acknowledged
-    }
 }
 
 #[cfg(kani)]

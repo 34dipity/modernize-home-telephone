@@ -412,32 +412,6 @@ fn recording_capacity_reserves_all_copies_without_integer_overflow() {
 }
 
 #[kani::proof]
-fn playback_marks_cannot_overrun_or_move_backwards() {
-    let bytes: u64 = kani::any();
-    let first: u64 = kani::any();
-    let second: u64 = kani::any();
-    let sent = Playback::default().sent(bytes).unwrap();
-    let extra: u64 = kani::any();
-    match sent.sent(extra) {
-        Ok(total) => assert_eq!(total.total_bytes(), bytes.checked_add(extra).unwrap()),
-        Err(_) => assert!(bytes.checked_add(extra).is_none()),
-    }
-    if let Ok(played) = sent.acknowledge(first) {
-        assert!(first <= bytes);
-        assert_eq!(played.queued_bytes(), bytes - first);
-        if let Ok(updated) = played.acknowledge(second) {
-            assert!(second >= first && second <= bytes);
-            assert_eq!(updated.played_ms(), second / 8);
-        }
-        assert_eq!(
-            played.acknowledge(second).is_ok(),
-            second >= first && second <= bytes
-        );
-        kani::cover!(first > 0);
-    }
-    assert_eq!(sent.acknowledge(first).is_ok(), first <= bytes);
-}
-#[kani::proof]
 fn unavailable_reception_preserves_ordinary_calls() {
     let rule: Rule = kani::any();
     let available: bool = kani::any();

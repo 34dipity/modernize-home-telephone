@@ -59,7 +59,7 @@ fn repository_core_decisions_have_production_callers() {
     let error = xtask::assurance::core_callers("..".as_ref()).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "public phone-core decisions lack a production caller: CallId, CallId::get, CallId::new, Line, Line::acquire, Line::owner, Line::release, Playback, Playback::acknowledge, Playback::acknowledged_bytes, Playback::played_ms, Playback::queued_bytes, Playback::sent, Playback::total_bytes"
+        "public phone-core decisions lack a production caller: CallId, CallId::get, CallId::new, Line, Line::acquire, Line::owner, Line::release"
     );
 }
 #[test]
