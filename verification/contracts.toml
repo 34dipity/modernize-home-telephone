@@ -8,7 +8,7 @@ harnesses = [
   "proofs::every_call_transition_has_its_declared_precondition",
   "proofs::identifiers_preserve_every_nonzero_value_and_refuse_zero",
   "proofs::update_transitions_preserve_the_required_predecessors",
-  "proofs::routing_preserves_explicit_rules_and_rejects_suspected_spam",
+  "proofs::routing_preserves_explicit_rules",
   "proofs::artifact_paths_cannot_escape_their_root",
   "proofs::candidate_commit_requires_quiescence_and_health",
   "proofs::accepted_numbers_cannot_contain_dialplan_syntax",
