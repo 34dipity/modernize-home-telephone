@@ -26,3 +26,17 @@ fn a_core_decision_called_only_by_unit_tests_is_refused() {
         ["decide"]
     );
 }
+#[test]
+fn a_core_method_needs_a_production_caller_of_its_own_type() {
+    let core = [(
+        "",
+        "pub struct Kind;\nimpl Kind {\n    pub fn decide(self) -> bool { self.check() }\n    pub fn check(self) -> bool { true }\n    pub fn idle(self) {}\n}\npub struct Line;\nimpl Line {\n    pub fn acquire(self) {}\n}\n",
+    )];
+    let production = [
+        "use phone_core::Kind;\nstruct Line;\nimpl Line {\n    fn acquire(&self) {}\n}\nfn run(kind: Kind) -> bool {\n    Line.acquire();\n    kind.decide()\n}\n",
+    ];
+    assert_eq!(
+        xtask::assurance::uncalled_decisions(&core, &production).unwrap(),
+        ["Kind::idle", "Line::acquire"]
+    );
+}

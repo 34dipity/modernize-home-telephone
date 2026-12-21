@@ -395,6 +395,10 @@ impl<'ast> Visit<'ast> for CoreUses {
         );
         syn::visit::visit_path(self, path);
     }
+    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        self.calls.insert(call.method.to_string());
+        syn::visit::visit_expr_method_call(self, call);
+    }
 }
 /// Names each public decision of the core that no production source reaches, directly or through another decision.
 pub fn uncalled_decisions(
@@ -408,13 +412,36 @@ pub fn uncalled_decisions(
             module => format!("phone_core::{module}"),
         };
         for item in syn::parse_file(source)?.items {
-            if let syn::Item::Fn(function) = item
-                && matches!(function.vis, syn::Visibility::Public(_))
-            {
-                let mut uses = CoreUses::default();
-                uses.visit_block(&function.block);
-                let name = function.sig.ident.to_string();
-                decisions.insert(format!("{module}::{name}"), (name, uses.calls));
+            let (owner, functions) = match item {
+                syn::Item::Fn(function) => (
+                    None,
+                    vec![(function.vis, function.sig.ident, *function.block)],
+                ),
+                syn::Item::Impl(implementation) if implementation.trait_.is_none() => {
+                    let syn::Type::Path(owner) = *implementation.self_ty else {
+                        continue;
+                    };
+                    let owner = &owner.path.segments.last().context("missing type")?.ident;
+                    let methods = implementation
+                        .items
+                        .into_iter()
+                        .filter_map(|item| match item {
+                            syn::ImplItem::Fn(method) => {
+                                Some((method.vis, method.sig.ident, method.block))
+                            }
+                            _ => None,
+                        });
+                    (Some(format!("{module}::{owner}")), methods.collect())
+                }
+                _ => continue,
+            };
+            for (visibility, name, block) in functions {
+                if matches!(visibility, syn::Visibility::Public(_)) {
+                    let mut uses = CoreUses::default();
+                    uses.visit_block(&block);
+                    let path = format!("{}::{name}", owner.as_ref().unwrap_or(&module));
+                    decisions.insert(path, (owner.clone(), name.to_string(), uses.calls));
+                }
             }
         }
     }
@@ -424,11 +451,15 @@ pub fn uncalled_decisions(
         uses.visit_file(&syn::parse_file(source)?);
     }
     let mut reached = BTreeSet::new();
-    while let Some(path) = decisions.iter().find_map(|(path, (name, _))| {
+    while let Some(path) = decisions.iter().find_map(|(path, (owner, name, _))| {
+        let method = owner
+            .as_ref()
+            .is_some_and(|owner| uses.items.contains(owner) && uses.calls.contains(name));
         let nested = reached
             .iter()
-            .any(|caller: &String| decisions[caller].1.contains(name));
-        (!reached.contains(path) && (uses.items.contains(path) || nested)).then(|| path.clone())
+            .any(|caller: &String| decisions[caller].2.contains(name));
+        (!reached.contains(path) && (uses.items.contains(path) || method || nested))
+            .then(|| path.clone())
     }) {
         reached.insert(path);
     }
