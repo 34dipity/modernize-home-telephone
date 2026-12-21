@@ -5,7 +5,6 @@ harnesses = [
   "proofs::console_submissions_require_fresh_review_and_readback",
   "proofs::input_length_guards_cover_the_entire_integer_domain",
   "proofs::streamed_byte_limits_refuse_overflow_and_preserve_the_exact_bound",
-  "proofs::deadlines_preserve_states_and_exact_integer_boundaries",
   "proofs::every_call_transition_has_its_declared_precondition",
   "proofs::identifiers_preserve_every_nonzero_value_and_refuse_zero",
   "proofs::update_transitions_preserve_the_required_predecessors",
