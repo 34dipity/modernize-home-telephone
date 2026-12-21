@@ -98,11 +98,6 @@ struct BootConfiguration {
     data_dir: PathBuf,
     public_origin: String,
     ai: AiConfiguration,
-    sip: SipConfiguration,
-}
-#[derive(Serialize)]
-struct SipConfiguration {
-    carrier_endpoint: &'static str,
 }
 #[derive(Serialize)]
 struct AiConfiguration {
@@ -120,17 +115,6 @@ pub fn initialize(
 
 pub fn generate_keys(keys: &Path) -> anyhow::Result<()> {
     let status = Command::new("openssl")
-        .args(["req", "-x509", "-newkey", "rsa:2048", "-keyout"])
-        .arg(keys.join("dtls.key"))
-        .arg("-out")
-        .arg(keys.join("dtls.crt"))
-        .args(["-days", "3650", "-nodes", "-subj", "/CN=homephone.invalid"])
-        .output()?;
-    ensure!(
-        status.status.success(),
-        "DTLS certificate generation failed"
-    );
-    let status = Command::new("openssl")
         .args([
             "ecparam",
             "-name",
@@ -142,16 +126,6 @@ pub fn generate_keys(keys: &Path) -> anyhow::Result<()> {
         .arg(keys.join("vapid.pem"))
         .output()?;
     ensure!(status.status.success(), "VAPID key generation failed");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        for name in ["dtls.key", "dtls.crt", "vapid.pem"] {
-            std::fs::set_permissions(
-                keys.join(name),
-                std::fs::Permissions::from_mode(PRIVATE_FILE_MODE),
-            )?;
-        }
-    }
     Ok(())
 }
 
@@ -203,12 +177,10 @@ pub fn initialize_with<F: FnOnce(&Path) -> anyhow::Result<()>>(
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            for name in ["dtls.key", "dtls.crt", "vapid.pem"] {
-                std::fs::set_permissions(
-                    configuration_directory.join("keys").join(name),
-                    std::fs::Permissions::from_mode(PRIVATE_FILE_MODE),
-                )?;
-            }
+            std::fs::set_permissions(
+                configuration_directory.join("keys/vapid.pem"),
+                std::fs::Permissions::from_mode(PRIVATE_FILE_MODE),
+            )?;
         }
         let ari = if lab {
             "lab-ari-password".to_owned()
@@ -228,13 +200,7 @@ pub fn initialize_with<F: FnOnce(&Path) -> anyhow::Result<()>>(
             gateway_password: &gateway,
             lab,
         };
-        crate::rusterisk::write(
-            &configuration_directory,
-            &crate::rusterisk::render(&gateway_config)?,
-        )?;
-        for (name, body) in crate::asterisk::render(&gateway_config)? {
-            private_file(&configuration_directory.join(name), body.as_bytes())?;
-        }
+        crate::rusterisk::write_calls(&configuration_directory, &gateway_config)?;
         let configuration = BootConfiguration {
             instance_id: Uuid::new_v4(),
             mode: if lab { "lab" } else { "production" },
@@ -242,9 +208,6 @@ pub fn initialize_with<F: FnOnce(&Path) -> anyhow::Result<()>>(
             public_origin: origin,
             ai: AiConfiguration {
                 provider: if lab { "mock" } else { "disabled" },
-            },
-            sip: SipConfiguration {
-                carrier_endpoint: if lab { "lab-carrier" } else { "fxo" },
             },
         };
         private_file(
@@ -273,6 +236,41 @@ pub fn initialize_with<F: FnOnce(&Path) -> anyhow::Result<()>>(
     operation
 }
 
+/// A directory of the installation, its place in the gateway container, and its write protection.
+type Mount = (&'static str, &'static str, bool);
+
+/// Writes the settings that the gateway of a release needs, and names its directories.
+pub fn prepare_gateway(directory: &Path, release_schema: u32) -> anyhow::Result<&'static [Mount]> {
+    Ok(match release_schema {
+        crate::manager::CALL_RELEASE_SCHEMA => {
+            crate::rusterisk::prepare_calls(directory)?;
+            // A rollback returns to the previous gateway with the data that it left.
+            private_directory(&directory.join("gateway"))?;
+            &[
+                ("config/gateway", "/etc/rusterisk", true),
+                ("gateway", "/var/lib/rusterisk", false),
+                ("spool/recording", "/var/lib/rusterisk/recordings", false),
+            ]
+        }
+        crate::manager::RUSTERISK_RELEASE_SCHEMA => {
+            crate::rusterisk::prepare_existing(directory)?;
+            &[
+                ("config/rusterisk", "/etc/rusterisk", true),
+                ("cache", "/var/lib/rusterisk", false),
+                ("spool/recording", "/var/lib/rusterisk/recordings", false),
+            ]
+        }
+        1 => &[
+            ("config", GATEWAY_CONFIG_DIRECTORY, true),
+            ("spool", GATEWAY_SPOOL_DIRECTORY, false),
+            ("run", GATEWAY_RUNTIME_DIRECTORY, false),
+            ("logs", GATEWAY_LOG_DIRECTORY, false),
+            ("cache", GATEWAY_CACHE_DIRECTORY, false),
+        ],
+        _ => anyhow::bail!("unsupported gateway release schema"),
+    })
+}
+
 pub fn start_gateway(
     directory: &Path,
     image: &str,
@@ -297,24 +295,7 @@ pub fn start_gateway_on(
     release_schema: u32,
 ) -> anyhow::Result<()> {
     let directory = directory.canonicalize()?;
-    let mounts: &[(&str, &str, bool)] = match release_schema {
-        crate::manager::RUSTERISK_RELEASE_SCHEMA => {
-            crate::rusterisk::prepare_existing(&directory)?;
-            &[
-                ("config/rusterisk", "/etc/rusterisk", true),
-                ("cache", "/var/lib/rusterisk", false),
-                ("spool/recording", "/var/lib/rusterisk/recordings", false),
-            ]
-        }
-        1 => &[
-            ("config", GATEWAY_CONFIG_DIRECTORY, true),
-            ("spool", GATEWAY_SPOOL_DIRECTORY, false),
-            ("run", GATEWAY_RUNTIME_DIRECTORY, false),
-            ("logs", GATEWAY_LOG_DIRECTORY, false),
-            ("cache", GATEWAY_CACHE_DIRECTORY, false),
-        ],
-        _ => anyhow::bail!("unsupported gateway release schema"),
-    };
+    let mounts = prepare_gateway(&directory, release_schema)?;
     ensure!(
         name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'),
         "invalid container name"

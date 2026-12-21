@@ -48,8 +48,9 @@ async fn one_changed_local_copy_does_not_keep_other_archived_copies() {
         data_dir: directory.path().into(),
         ..Default::default()
     };
-    let ari = phone_server::gateway::Ari::new(config.ari.clone(), "synthetic".into()).unwrap();
-    let processor = phone_server::postcall::Processor::new(config, ari, store, None).unwrap();
+    let gateway =
+        phone_server::call_gateway::CallGateway::new(&config.gateway, "synthetic").unwrap();
+    let processor = phone_server::postcall::Processor::new(config, gateway, store, None).unwrap();
     assert!(processor.release_archived().await.is_err());
     assert!(changed.unwrap().exists());
     for path in released {
@@ -68,8 +69,9 @@ async fn local_copies_are_released_from_a_readable_or_missing_folder() {
         data_dir: directory.path().into(),
         ..Default::default()
     };
-    let ari = phone_server::gateway::Ari::new(config.ari.clone(), "synthetic".into()).unwrap();
-    let processor = phone_server::postcall::Processor::new(config, ari, store, None).unwrap();
+    let gateway =
+        phone_server::call_gateway::CallGateway::new(&config.gateway, "synthetic").unwrap();
+    let processor = phone_server::postcall::Processor::new(config, gateway, store, None).unwrap();
     processor.release_archived().await.unwrap();
     tokio::fs::write(directory.path().join("recordings"), [])
         .await
@@ -87,9 +89,10 @@ async fn a_recording_without_archive_credentials_reports_one_failure_and_stays_q
     let call = finished(&store).await;
     let mut config: phone_server::config::Config = toml::from_str("[recording]\nenabled=true\ngateway_spool_dir='/tmp/spool'\n[recording.nas]\narchive_id='36b82de3-b456-44b3-bd31-d7c2fe71f460'\nserver='nas.invalid'\nshare='home'\ndirectory='telephone'\nusername_env='NAS_USERNAME'\npassword_env='NAS_PASSWORD'\n").unwrap();
     config.data_dir = directory.path().into();
-    let ari = phone_server::gateway::Ari::new(config.ari.clone(), "synthetic".into()).unwrap();
+    let gateway =
+        phone_server::call_gateway::CallGateway::new(&config.gateway, "synthetic").unwrap();
     let processor =
-        phone_server::postcall::Processor::new(config, ari, store.clone(), None).unwrap();
+        phone_server::postcall::Processor::new(config, gateway, store.clone(), None).unwrap();
     let stop = tokio_util::sync::CancellationToken::new();
     let running = tokio::spawn(processor.run(stop.clone()));
     let reported = tokio::time::timeout(std::time::Duration::from_secs(5), async {

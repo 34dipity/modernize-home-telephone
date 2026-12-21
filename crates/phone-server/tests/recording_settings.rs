@@ -1,6 +1,6 @@
 use axum::{body::Body, http::Request};
 use phone_server::{
-    app::router, config::Config, controller::Control, gateway::Ari, model::Settings,
+    app::router, call_control::Control, call_gateway::CallGateway, config::Config, model::Settings,
     secrets::Secrets, store::Store,
 };
 use tower::ServiceExt;
@@ -28,7 +28,7 @@ async fn nas_settings_migrate_effective_retention_without_applying_legacy_expiry
     let directory = tempfile::tempdir().unwrap();
     let mut config: Config = toml::from_str("[storage]\nretention_days=0\n[recording]\nenabled=true\ngateway_spool_dir='/tmp/spool'\n[recording.nas]\narchive_id='36b82de3-b456-44b3-bd31-d7c2fe71f460'\nserver='nas.invalid'\nshare='home'\ndirectory='telephone'\nusername_env='NAS_USERNAME'\npassword_env='NAS_PASSWORD'\n").unwrap();
     config.data_dir = directory.path().into();
-    config.ari.url = "http://127.0.0.1:9/ari/".into();
+    config.gateway.url = "http://127.0.0.1:9/".into();
     let store = Store::open(&directory.path().join("phone.sqlite"))
         .await
         .unwrap();
@@ -45,9 +45,9 @@ async fn nas_settings_migrate_effective_retention_without_applying_legacy_expiry
         None,
     )
     .unwrap();
-    let ari = Ari::new(config.ari.clone(), secrets.ari_password.clone()).unwrap();
-    let control = Control::start(config.clone(), ari.clone(), store);
-    let app = router(config, control.clone(), ari, secrets);
+    let gateway = CallGateway::new(&config.gateway, &secrets.gateway_password).unwrap();
+    let control = Control::start(config.clone(), gateway.clone(), store);
+    let app = router(config, control.clone(), gateway, secrets);
     let response = app
         .oneshot(
             Request::builder()

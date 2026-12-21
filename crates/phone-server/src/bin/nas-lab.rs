@@ -7,10 +7,10 @@ use axum::{
 };
 use phone_server::{
     app::router,
+    call_control::Control,
+    call_gateway::CallGateway,
     config::{CallRecording, Config, Nas},
-    controller::{Control, now},
-    gateway::Ari,
-    model::{Call, Phase, Recording},
+    model::{Call, Phase, Recording, now},
     postcall::Processor,
     recordings::TemporaryAudio,
     secrets::Secrets,
@@ -102,12 +102,12 @@ struct System {
 impl System {
     async fn open(config: &Config, secrets: &Secrets) -> anyhow::Result<Self> {
         let store = Store::open(&config.data_dir.join("phone.sqlite")).await?;
-        let ari = Ari::new(config.ari.clone(), secrets.ari_password.clone())?;
-        let control = Control::start(config.clone(), ari.clone(), store.clone());
+        let gateway = CallGateway::new(&config.gateway, &secrets.gateway_password)?;
+        let control = Control::start(config.clone(), gateway.clone(), store.clone());
         tokio::time::timeout(Duration::from_secs(10), control.wait_ready()).await??;
-        let processor = Processor::new(config.clone(), ari.clone(), store.clone(), None)?
+        let processor = Processor::new(config.clone(), gateway.clone(), store.clone(), None)?
             .with_archive_credentials(secrets.nas_credentials.clone());
-        let app = router(config.clone(), control.clone(), ari, secrets.clone());
+        let app = router(config.clone(), control.clone(), gateway, secrets.clone());
         Ok(Self {
             store,
             processor,
@@ -210,26 +210,20 @@ fn wav() -> anyhow::Result<Vec<u8>> {
 async fn gateway(audio: Vec<u8>) -> anyhow::Result<(String, tokio::task::JoinHandle<()>)> {
     let app = Router::new()
         .route(
-            "/ari/applications/homephone",
-            get(|| async { axum::Json(serde_json::json!({"channel_ids":[]})) }),
-        )
-        .route(
-            "/ari/channels",
-            get(|| async { axum::Json(Vec::<String>::new()) }),
-        )
-        .route(
-            "/ari/bridges",
-            get(|| async { axum::Json(Vec::<String>::new()) }),
-        )
-        .route(
-            "/ari/events",
-            get(|socket: axum::extract::WebSocketUpgrade| async {
-                socket
-                    .on_upgrade(|mut socket| async move { while socket.recv().await.is_some() {} })
+            "/events",
+            get(|| async {
+                let snapshot = serde_json::json!({"event": "snapshot", "calls": []});
+                let first = Ok::<_, std::convert::Infallible>(format!(
+                    "{snapshot}
+"
+                ));
+                let calls = futures_util::stream::iter([first]);
+                let quiet = futures_util::stream::pending();
+                Body::from_stream(futures_util::StreamExt::chain(calls, quiet))
             }),
         )
         .route(
-            "/ari/recordings/stored/{name}/file",
+            "/rusterisk/recordings/{name}/archive",
             get(move || {
                 let audio = audio.clone();
                 async move { audio }
@@ -241,9 +235,9 @@ async fn gateway(audio: Vec<u8>) -> anyhow::Result<(String, tokio::task::JoinHan
     let task = tokio::spawn(async move {
         axum::serve(listener, app)
             .await
-            .expect("ARI fixture failed")
+            .expect("gateway fixture failed")
     });
-    Ok((format!("http://{address}/ari/"), task))
+    Ok((format!("http://{address}/"), task))
 }
 
 async fn prepare(
@@ -303,13 +297,13 @@ async fn prepare(
         "SMB synthetic account initialization failed"
     );
     let audio = wav()?;
-    let (ari, task) = gateway(audio.clone()).await?;
+    let (url, task) = gateway(audio.clone()).await?;
     let mut config = Config {
         data_dir: data,
         ..Config::default()
     };
     config.ai.provider = "disabled".into();
-    config.ari.url = ari;
+    config.gateway.url = url;
     config.storage.retention_days = 0;
     config.storage.recording_limit_bytes = 1048576;
     config.recording = Some(CallRecording {

@@ -4,7 +4,7 @@ Install the pinned tools with `mise install` and provide a Docker engine capable
 OrbStack supplies the engine on the development Mac.
 On Linux, use Docker Engine and enable ARM64 emulation when the host architecture differs.
 The lab binds HTTP to loopback and writes a fixed transcript and summary instead of asking an AI provider.
-The Session Initiation Protocol (SIP) and Asterisk REST Interface (ARI) listeners also use loopback.
+The Session Initiation Protocol (SIP) listener and the call API also use loopback.
 It places no calls on a public telephone network.
 
 ```sh

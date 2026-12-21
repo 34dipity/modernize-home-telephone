@@ -60,6 +60,29 @@ fn administration_uses_only_loopback_and_authenticates_without_a_browser_origin(
 }
 
 #[test]
+fn an_unreadable_refusal_still_names_its_status() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+            .unwrap();
+        support::read_request(&mut socket);
+        socket
+            .write_all(b"HTTP/1.1 422 Unprocessable Entity\r\nContent-Length: 13\r\nConnection: close\r\n\r\nunknown field")
+            .unwrap();
+    });
+    let client = Client {
+        address,
+        token: "fixture-token".into(),
+    };
+    let error = client.request(Operation::RefuseCalls).err().unwrap();
+    server.join().unwrap();
+    assert!(format!("{error:#}").contains("HTTP 422"), "{error:#}");
+}
+
+#[test]
 fn a_lab_call_ends_through_its_own_command_address() {
     let call = uuid::Uuid::from_u128(7);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

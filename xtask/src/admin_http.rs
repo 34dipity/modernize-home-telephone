@@ -3,6 +3,7 @@ const SNAPSHOT_TIMEOUT_SECONDS: u64 = 300;
 const MAX_RESPONSE_BYTES: usize = 131072;
 const MAX_RESPONSE_READ_BYTES: u64 = 131073;
 
+use anyhow::Context;
 use std::net::SocketAddr;
 
 pub struct Client {
@@ -12,6 +13,7 @@ pub struct Client {
 #[derive(Clone, Copy)]
 pub enum Operation {
     Quiesce,
+    RefuseCalls,
     Resume,
     Snapshot,
     Ready,
@@ -44,6 +46,11 @@ impl Client {
                 "POST",
                 "/api/admin/maintenance",
                 Some(serde_json::json!({"enabled":true})),
+            ),
+            Operation::RefuseCalls => (
+                "POST",
+                "/api/admin/maintenance",
+                Some(serde_json::json!({"enabled":true,"refuse_calls":true})),
             ),
             Operation::Resume => (
                 "POST",
@@ -110,7 +117,10 @@ impl Client {
         let body = if bytes.len() == offset {
             None
         } else {
-            Some(serde_json::from_slice(&bytes[offset..])?)
+            Some(
+                serde_json::from_slice(&bytes[offset..])
+                    .with_context(|| format!("HTTP {status} without a JSON body"))?,
+            )
         };
         Ok(Response { status, body })
     }

@@ -5,9 +5,9 @@ use axum::{
 };
 use phone_server::{
     app::router,
+    call_control::Control,
+    call_gateway::CallGateway,
     config::{Config, Mode},
-    controller::Control,
-    gateway::Ari,
     secrets::Secrets,
     store::Store,
 };
@@ -19,14 +19,14 @@ async fn app(production: bool) -> (axum::Router, tempfile::TempDir) {
         data_dir: dir.path().into(),
         ..Config::default()
     };
-    config.ari.url = "http://127.0.0.1:0/ari".into();
+    config.gateway.url = "http://127.0.0.1:0/".into();
     if production {
         config.mode = Mode::Production;
         config.ai.provider = "openai".into();
         config.public_origin = "https://phone.example.ts.net".into();
     }
     let secrets = Secrets {
-        ari_password: "password".into(),
+        gateway_password: "password".into(),
         sip_password: "sip-password".into(),
         api_token: Some("a".repeat(32)),
         openai_key: None,
@@ -35,10 +35,10 @@ async fn app(production: bool) -> (axum::Router, tempfile::TempDir) {
         ntfy_token: None,
         nas_credentials: None,
     };
-    let ari = Ari::new(config.ari.clone(), secrets.ari_password.clone()).unwrap();
+    let gateway = CallGateway::new(&config.gateway, &secrets.gateway_password).unwrap();
     let store = Store::open(&dir.path().join("phone.sqlite")).await.unwrap();
-    let control = Control::start(config.clone(), ari.clone(), store);
-    (router(config, control, ari, secrets), dir)
+    let control = Control::start(config.clone(), gateway.clone(), store);
+    (router(config, control, gateway, secrets), dir)
 }
 
 fn request(path: &str, user: Option<&str>, peer: &str) -> Request<Body> {
@@ -95,6 +95,24 @@ async fn lab_serves_calls_and_health_without_cloud_credentials() {
 }
 
 #[tokio::test]
+async fn the_interface_names_the_refused_deletion_without_a_gateway() {
+    let (app, _dir) = app(false).await;
+    let call = format!("/api/calls/{}", uuid::Uuid::nil());
+    let mut deletion = request(&call, None, "127.0.0.1:1234");
+    *deletion.method_mut() = axum::http::Method::DELETE;
+    let origin = Config::default().public_origin.parse().unwrap();
+    deletion.headers_mut().insert("origin", origin);
+    let refused = app.clone().oneshot(deletion).await.unwrap().status();
+    let document = request("/api/openapi.json", None, "127.0.0.1:1234");
+    let document = app.oneshot(document).await.unwrap().into_body();
+    let document = axum::body::to_bytes(document, 1 << 20).await.unwrap();
+    let document: serde_json::Value = serde_json::from_slice(&document).unwrap();
+    let named = &document["paths"]["/api/calls/{id}"]["delete"]["responses"];
+    let named = named.get(refused.as_str()).is_some();
+    assert_eq!((refused, named), (StatusCode::SERVICE_UNAVAILABLE, true));
+}
+
+#[tokio::test]
 async fn identity_headers_require_loopback_and_delegate_user_authorization_to_the_tailnet() {
     let (app, _dir) = app(true).await;
     for (user, peer, expected) in [
@@ -127,14 +145,16 @@ async fn identity_headers_require_loopback_and_delegate_user_authorization_to_th
 }
 
 #[tokio::test]
-async fn a_request_to_read_text_aloud_is_not_a_call_command() {
+async fn the_service_knows_no_command_that_the_gateway_decides() {
+    const SPEAK: &str = r#"{"action":"speak","text":"読み上げ"}"#;
+    const ANSWER: &str = r#"{"action":"answer"}"#;
+    const TAKEOVER: &str = r#"{"action":"takeover"}"#;
     let (app, _dir) = app(false).await;
     for (command, expected) in [
         ("{\"action\":\"hangup\"}", StatusCode::NOT_FOUND),
-        (
-            "{\"action\":\"speak\",\"text\":\"読み上げ\"}",
-            StatusCode::UNPROCESSABLE_ENTITY,
-        ),
+        (SPEAK, StatusCode::UNPROCESSABLE_ENTITY),
+        (ANSWER, StatusCode::UNPROCESSABLE_ENTITY),
+        (TAKEOVER, StatusCode::UNPROCESSABLE_ENTITY),
     ] {
         let mut request = request(
             &format!("/api/calls/{}/commands", uuid::Uuid::nil()),

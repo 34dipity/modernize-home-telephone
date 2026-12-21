@@ -37,6 +37,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -109,52 +119,6 @@
             }
           }
         }
-      },
-      "post": {
-        "tags": [],
-        "operationId": "originate",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Originate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Call"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/api/calls/{id}": {
@@ -214,6 +178,16 @@
             "description": ""
           },
           "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
             "description": "",
             "content": {
               "application/json": {
@@ -528,35 +502,7 @@
               "action": {
                 "type": "string",
                 "enum": [
-                  "answer"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "action"
-            ],
-            "properties": {
-              "action": {
-                "type": "string",
-                "enum": [
                   "hangup"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "action"
-            ],
-            "properties": {
-              "action": {
-                "type": "string",
-                "enum": [
-                  "takeover"
                 ]
               }
             }
@@ -664,18 +610,10 @@
         "properties": {
           "enabled": {
             "type": "boolean"
-          }
-        },
-        "additionalProperties": false
-      },
-      "Originate": {
-        "type": "object",
-        "required": [
-          "number"
-        ],
-        "properties": {
-          "number": {
-            "type": "string"
+          },
+          "refuse_calls": {
+            "type": "boolean",
+            "description": "Ends each new call, because the gateway stops soon."
           }
         },
         "additionalProperties": false

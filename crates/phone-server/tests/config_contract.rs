@@ -1,14 +1,47 @@
 use phone_server::config::{Config, Mode, valid_number};
 
+const OLD_GATEWAY: &str = "[ari]
+url = 'http://127.0.0.1:8088/ari/'
+username = 'homephone'
+password_env = 'HOMEPHONE_ARI_PASSWORD'
+application = 'homephone'
+[sip]
+browser_endpoint = 'Local/browser@home-endpoint'
+handset_endpoint = 'PJSIP/handset'
+carrier_endpoint = 'fxo'
+";
+
 #[test]
-fn browser_calls_use_registered_sip_for_new_and_existing_configurations() {
-    use phone_server::config::Sip;
-    let default: Sip = toml::from_str("").unwrap();
-    assert_eq!(default.browser_endpoint, "PJSIP/browser");
-    let saved: Sip = toml::from_str("browser_endpoint = 'Local/browser@home-endpoint'").unwrap();
-    assert_eq!(saved.browser_endpoint, default.browser_endpoint);
-    let custom: Sip = toml::from_str("browser_endpoint = 'PJSIP/office'").unwrap();
-    assert_eq!(custom.browser_endpoint, "PJSIP/office");
+fn the_settings_of_the_old_gateway_load_and_disappear() {
+    let config: Config = toml::from_str(OLD_GATEWAY).unwrap();
+    config.validate().unwrap();
+    let written = toml::to_string(&config).unwrap();
+    assert!(!written.contains("[ari]"), "{written}");
+    assert!(!written.contains("_endpoint"), "{written}");
+}
+
+#[test]
+fn a_changed_setting_of_the_old_gateway_never_disappears_unnoticed() {
+    for (kept, changed) in [
+        ("8088", "9099"),
+        ("username = 'homephone'", "username = 'office'"),
+        ("HOMEPHONE_ARI_PASSWORD", "OFFICE_PASSWORD"),
+        ("application = 'homephone'", "application = 'office'"),
+        ("Local/browser@home-endpoint", "PJSIP/office"),
+        ("PJSIP/handset", "PJSIP/office"),
+        ("fxo", "office"),
+    ] {
+        let config: Config = toml::from_str(&OLD_GATEWAY.replace(kept, changed)).unwrap();
+        let refusal = config.validate().unwrap_err().to_string();
+        assert!(
+            refusal.contains("the gateway no longer reads"),
+            "{changed}: {refusal}"
+        );
+    }
+    let lab = OLD_GATEWAY.replace("fxo", "lab-carrier");
+    let lab: Config =
+        toml::from_str(&lab.replace("Local/browser@home-endpoint", "PJSIP/browser")).unwrap();
+    lab.validate().unwrap();
 }
 
 #[test]
@@ -221,6 +254,16 @@ fn malformed_configuration_is_refused_instead_of_ignored() {
     config.timers.ringing_seconds = 30;
     config.ai.provider = "unknown".into();
     assert!(config.validate().is_err());
+}
+
+#[test]
+fn the_ringing_limit_stays_under_the_limit_of_the_gateway() {
+    let mut config = Config::default();
+    config.timers.ringing_seconds = phone_core::home::RING_SECONDS - 1;
+    config.validate().unwrap();
+    config.timers.ringing_seconds = phone_core::home::RING_SECONDS;
+    let refused = config.validate().unwrap_err().to_string();
+    assert_eq!(refused, "ringing_seconds must be less than 60");
 }
 
 #[test]

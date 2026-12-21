@@ -9,7 +9,7 @@ fn a_busy_http_port_is_refused_before_database_recovery_or_gateway_control() {
         data_dir: directory.path().join("private-data"),
         ..Config::default()
     };
-    config.ari.url = "http://127.0.0.1:9/ari/".into();
+    config.gateway.url = "http://127.0.0.1:9/".into();
     let path = directory.path().join("homephone.toml");
     std::fs::write(&path, toml::to_string(&config).unwrap()).unwrap();
     let result = std::process::Command::new(env!("CARGO_BIN_EXE_phone-server"))

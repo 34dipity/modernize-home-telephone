@@ -5,10 +5,7 @@ const MAX_BACKOFF_EXPONENT: u32 = 6;
 const DELIVERY_LEASE_SECONDS: u64 = 60;
 const EVENT_QUEUE_CAPACITY: usize = 256;
 
-use crate::{
-    gateway::{CallRoot, IngressId},
-    model::{Call, Delivery, Event, NotificationReceipt, Phase, PushSubscription, Settings},
-};
+use crate::model::{Call, Delivery, Event, NotificationReceipt, Phase, PushSubscription, Settings};
 use anyhow::{Context, ensure};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::{
@@ -22,11 +19,6 @@ use std::{
 
 mod recordings;
 pub use recordings::{ArchiveTask, ArchiveWork, ArchivedRecording};
-
-pub enum Admission {
-    Created(Box<Event>),
-    Replayed,
-}
 
 #[derive(Clone)]
 pub struct Store {
@@ -119,41 +111,6 @@ impl Store {
             operation(&mut locked)
         })
         .await?
-    }
-
-    pub async fn ingress_admitted(&self, ingress: &IngressId) -> anyhow::Result<bool> {
-        let fingerprint = ingress.fingerprint();
-        self.with(move |connection| {
-            Ok(connection.query_row(
-                "SELECT EXISTS(SELECT 1 FROM call_ingress WHERE fingerprint=?1)",
-                [fingerprint.as_slice()],
-                |row| row.get(0),
-            )?)
-        })
-        .await
-    }
-
-    pub async fn admit(
-        &self,
-        call: &Call,
-        source: &CallRoot,
-        now: u64,
-    ) -> anyhow::Result<Admission> {
-        let call = call.clone();
-        let root = source.channel_id(call.id);
-        let fingerprint = source.fingerprint();
-        let events = self.events.clone();
-        self.with(move |connection| {
-            let transaction = connection.transaction()?;
-            if let Some(fingerprint) = fingerprint
-                && transaction.execute("INSERT INTO call_ingress(fingerprint) VALUES(?1) ON CONFLICT(fingerprint) DO NOTHING", [fingerprint.as_slice()])? == 0 {
-                return Ok(Admission::Replayed);
-            }
-            let event = save_transaction(&transaction, &call, "incoming", now)?;
-            transaction.execute("INSERT OR IGNORE INTO resources(channel_id) VALUES(?1)", [root])?;
-            transaction.commit()?;
-            Ok(Admission::Created(Box::new(Self::committed(&events, event))))
-        }).await
     }
 
     pub async fn save(&self, call: &Call, kind: &str, now: u64) -> anyhow::Result<Event> {
@@ -485,6 +442,15 @@ impl Store {
         .await
     }
 
+    /// The call that an earlier run left, of which the schema keeps one at most.
+    pub async fn unfinished(&self) -> anyhow::Result<Option<Call>> {
+        self.with(|connection| {
+            let unfinished = "SELECT payload FROM calls WHERE ended_at IS NULL";
+            Ok(read_calls(connection, unfinished)?.pop())
+        })
+        .await
+    }
+
     pub async fn recover(&self, now: u64) -> anyhow::Result<usize> {
         self.with(move |connection| {
             let transaction = connection.transaction()?;
@@ -650,46 +616,6 @@ impl Store {
             )?;
             transaction.execute("DELETE FROM events WHERE created_at<?1", [cutoff])?;
             transaction.commit()?;
-            Ok(())
-        })
-        .await
-    }
-
-    pub async fn track_resource(&self, id: &str) -> anyhow::Result<()> {
-        let id = id.to_owned();
-        self.with(move |connection| {
-            connection.execute(
-                "INSERT OR IGNORE INTO resources(channel_id) VALUES(?1)",
-                [id],
-            )?;
-            Ok(())
-        })
-        .await
-    }
-
-    pub(crate) async fn forget_resource(&self, id: &str) -> anyhow::Result<()> {
-        let id = id.to_owned();
-        self.with(move |connection| {
-            connection.execute("DELETE FROM resources WHERE channel_id=?1", [id])?;
-            Ok(())
-        })
-        .await
-    }
-
-    pub async fn resources(&self) -> anyhow::Result<Vec<String>> {
-        self.with(|connection| {
-            let mut statement = connection.prepare("SELECT channel_id FROM resources")?;
-            statement
-                .query_map([], |row| row.get(0))?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(Into::into)
-        })
-        .await
-    }
-
-    pub async fn clear_resources(&self) -> anyhow::Result<()> {
-        self.with(|connection| {
-            connection.execute("DELETE FROM resources", [])?;
             Ok(())
         })
         .await

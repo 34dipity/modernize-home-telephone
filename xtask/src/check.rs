@@ -305,7 +305,8 @@ pub fn browser(directory: &Path) -> anyhow::Result<()> {
         &trace.directory,
         &installation.release.gateway,
     )?);
-    let carrier = crate::sip_fixture::Carrier::start(&trace.directory)?;
+    let password = crate::sip_fixture::gateway_password(directory)?;
+    let carrier = crate::sip_fixture::Carrier::start(&trace.directory, &password, "0312345678")?;
     let report = PathBuf::from("web/test-results/results.json");
     if report.try_exists()? {
         std::fs::remove_file(&report)?;
@@ -314,7 +315,6 @@ pub fn browser(directory: &Path) -> anyhow::Result<()> {
     crate::operations::private_directory(results)?;
     use std::os::unix::fs::MetadataExt as _;
     let metadata = std::fs::metadata(results)?;
-    let password = crate::sip_fixture::gateway_password(directory)?;
     let mut callers =
         crate::sip_fixture::CallerLine::new(&trace.directory.join("callers"), password.clone());
     let line = crate::sip_fixture::LabLine::bind()?;
@@ -407,7 +407,7 @@ pub fn gateway_authentication(directory: &Path) -> anyhow::Result<()> {
         "missing SIP authentication observations"
     );
     println!(
-        "Verified seven SIP authentication cases and one connected call in {}",
+        "Verified five SIP authentication cases, two connected calls, and a lost network in {}",
         directory.display()
     );
     Ok(())

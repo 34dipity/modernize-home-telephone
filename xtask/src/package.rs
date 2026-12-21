@@ -107,10 +107,10 @@ pub fn validate(directory: &Path) -> anyhow::Result<Release> {
         "homephone",
         "app.tar",
         "gateway.tar",
-        if release.schema == manager::RUSTERISK_RELEASE_SCHEMA {
-            "gateway-source/rusterisk.tar.gz"
-        } else {
+        if release.schema == 1 {
             "gateway-source/asterisk.tar.gz"
+        } else {
+            "gateway-source/rusterisk.tar.gz"
         },
         "source/Cargo.toml",
         "source/Cargo.lock",
@@ -218,7 +218,7 @@ pub fn build(destination: &Path) -> anyhow::Result<()> {
             ensure!(status.success(), "image export failed");
         }
         let release = Release {
-            schema: manager::RUSTERISK_RELEASE_SCHEMA,
+            schema: manager::CALL_RELEASE_SCHEMA,
             source: source.clone(),
             architecture: "arm64".into(),
             app: manager::inspect_image(&app)?,

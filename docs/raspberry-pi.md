@@ -21,7 +21,6 @@ Project code uses the root dual license.
 Rusterisk, Debian components, and bundled sound recordings keep their respective upstream terms.
 Manufacturer originals remain outside the package.
 The [third-party notices](../THIRD_PARTY_NOTICES.md) describe the source boundary.
-The gateway image retains the Japanese sound license and credits under `/usr/share/licenses/asterisk-ja`.
 
 Copy the package to the Pi and run the following commands from a directory owned by the service user.
 Replace the documentation address and origin with the Pi's observed local network address and private HTTPS origin.
@@ -59,15 +58,18 @@ The gateway binds browser media to the address supplied to `init --address`, whi
 The path must reach the Pi's Real-time Transport Protocol (RTP) range, 10000 through 10099, over the User Datagram Protocol (UDP).
 The HT813 needs local network access to port 5060 for SIP over UDP and the RTP range.
 The gateway listens for the HT813 on the same address, so set the HT813 SIP server to that address.
-Earlier releases wrote `bind=0.0.0.0:5060` to `config/rusterisk/pjsip.conf`, and the gateway ended each answered call after 32 seconds.
-An update keeps that file, so write the complete setting with your address, such as `bind=192.0.2.10:5060` for IPv4 or `bind=[2001:db8::10]:5060` for IPv6.
-Restart the service while the line is idle.
-The `doctor` command fails until the installed setting names an address that phones can use.
-Rusterisk serves the Asterisk REST Interface (ARI) on loopback port 8088.
-The gateway reads `config/rusterisk` and stores recorded wave files under `spool/recording`.
-Use the administration executable from the candidate package when upgrading an Asterisk installation.
-The first Rusterisk startup derives its configuration from the managed credentials and advertised address and preserves the existing dialplan.
-If you changed gateway settings outside the dialplan, supply matching Rusterisk settings in `config/rusterisk` before updating.
+Rusterisk serves its [call API](https://github.com/P4suta/Rusterisk/blob/main/docs/call-api.md) on loopback port 8088.
+The gateway reads `config/gateway/rusterisk.toml`, keeps its call history under `gateway`, and stores recorded wave files under `spool/recording`.
+The gateway answers an outside call only for the number `home`, which the generated HT813 settings name as the user of `Unconditional Call Forward to VoIP`.
+Earlier releases accepted every number, so check the HT813 before an update.
+Use the administration executable from the candidate package when upgrading an earlier installation.
+The first start writes `config/gateway/rusterisk.toml` from the managed credentials and the advertised address.
+If you changed `config/rusterisk` or the Asterisk files, the update stops and asks for a matching `config/gateway/rusterisk.toml`.
+Earlier releases could listen on every address, which ended each answered call after 32 seconds.
+The written settings name the advertised address, and the `doctor` command fails for an address that phones can't use.
+Set `timers.ringing_seconds` below 60 before an update, because the server refuses the earlier range of up to 3600 seconds.
+The gateway ends an unanswered call after 60 seconds, so a longer limit has no effect.
+Remove a customized `sip.carrier_endpoint`, `sip.browser_endpoint`, `sip.handset_endpoint`, or `[ari]` setting from `homephone.toml`, because the gateway settings replace them.
 The original configuration and recorded wave files remain available to the previous release during rollback.
 Tailnet audio reachability and the local network firewall belong to installation acceptance.
 
@@ -109,7 +111,10 @@ systemctl --user enable --now homephone.service
 ```
 
 The manager uses Podman's bounded file logger and Docker's rotated JSON logger.
-The public `stop` operation first quiesces admission and refuses an active call.
+The public `stop` operation refuses while a person is on a call.
+It also refuses while the running gateway can have a call that the server misses.
+If nobody talks, stop the gateway container that the message names, and repeat the operation.
+From this check until the gateway stopped, the server ends each new call.
 For an operator restart, run `stop` and continue to `boot` only after a successful stop.
 Keep administrative recovery available independently of the telephone service.
 
@@ -120,12 +125,16 @@ Configuration and static assets must pass startup checks before the installation
 
 ## Preserve and recover data
 
-Backups contain credentials, call metadata, locally stored recordings, and gateway spool files.
+Backups contain credentials, call metadata, locally stored recordings, gateway spool files, and the data that the gateway keeps for itself.
 NAS audio requires a separate NAS backup alongside the preserved archive configuration and receipts.
 Take the NAS backup right after the app backup without deleting calls in between, as the [recording guide](recordings.md) describes.
 Store backups as private artifacts.
 The manager refuses backup during an active call and refuses to overwrite an existing destination.
-It quiesces new calls, creates a consistent SQLite snapshot, verifies the file inventory, and resumes after publication.
+It creates a consistent SQLite snapshot during maintenance, verifies the file inventory, and resumes after publication.
+The phones still ring during maintenance, and the history omits those calls.
+An update keeps the old version when such a call starts during its backup and continues after it.
+From its last check until the old gateway stopped, the server ends each new call.
+A failed candidate stops even during a call, because the earlier version has to return.
 
 ```sh
 ./homephone backup --directory ./telephone --output ./backups/before-update
@@ -136,7 +145,8 @@ It quiesces new calls, creates a consistent SQLite snapshot, verifies the file i
 Each backup destination must identify an absent path.
 The `install` command copies the candidate executable to the path that systemd uses after a successful update.
 If the update stops before completion, run `./candidate-package/homephone boot --directory ./telephone` to recover before replacing the service executable.
-An update preserves its own backup and journal, stops the old service only after backup succeeds, and commits a candidate only after its event consumer and gateway reconciliation are ready.
+An update writes its journal only after the server closed the line, so an earlier interruption leaves the old gateway and its calls alone.
+It stops the old service only after backup succeeds, and commits a candidate only after its event consumer and gateway reconciliation are ready.
 A failed candidate restores the previous installation before accepting calls.
 The manager removes the journal and synchronizes its parent directory before sending a request to reopen admission.
 If journal retirement fails, the service remains quiesced.

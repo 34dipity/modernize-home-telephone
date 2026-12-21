@@ -3,8 +3,8 @@ mod caller;
 mod line;
 mod network;
 pub use authentication::{
-    HANDSET_RINGING, check_channel, check_connected, held_settings, run as authenticate_gateway,
-    scenario, shipped_settings,
+    HANDSET_RINGING, OUTSIDE, answering, check_connected, departure, run as authenticate_gateway,
+    scenario,
 };
 pub use caller::LabCall;
 pub use line::{LabLine, abandoned_call, lab_call};
@@ -87,6 +87,14 @@ const CARRIER_LINE: Line = Line {
     control: "5072",
     media: "6000",
 };
+const CARRIER_REGISTRATION: Line = Line {
+    report: "sip-registration",
+    ..CARRIER_LINE
+};
+const CARRIER_DEPARTURE: Line = Line {
+    report: "sip-departure",
+    ..CARRIER_LINE
+};
 const HANDSET_LINE: Line = Line {
     report: "handset",
     signaling: "5080",
@@ -97,9 +105,27 @@ const HANDSET_REGISTRATION: Line = Line {
     report: "handset-registration",
     ..HANDSET_LINE
 };
+const HANDSET_DEPARTURE: Line = Line {
+    report: "handset-departure",
+    ..HANDSET_LINE
+};
 const GATEWAY_ADDRESS: &str = "127.0.0.1:5060";
 
 impl Line {
+    /// Sends one request to the gateway, and requires its success.
+    fn request(&self, directory: &Path, steps: &str) -> anyhow::Result<()> {
+        let file = format!("{}.xml", self.report);
+        crate::operations::private_file(&directory.join(&file), steps.as_bytes())?;
+        let role = client_role(GATEWAY_ADDRESS, &format!("/artifacts/{file}"));
+        self.run(
+            directory,
+            &["--rm"],
+            &role.each_ref().map(String::as_str),
+            "8s",
+        )?;
+        let report = directory.join(format!("{}.csv", self.report));
+        check_client_report(&std::fs::read_to_string(report)?)
+    }
     fn run(
         &self,
         directory: &Path,
@@ -172,6 +198,23 @@ impl Line {
             &[&["run"], lifetime, &sandbox, role, &behavior].concat(),
         )
     }
+}
+
+/// The role of a telephone that sends the first request to the gateway.
+/// SIPp alone repeats its dialog identity in each container, and the gateway refuses the repetition.
+/// The identity also names each transaction, so it contains no `@`.
+fn client_role(authority: &str, steps: &str) -> [String; 7] {
+    let dialog = format!("{}-%u", uuid::Uuid::new_v4());
+    [
+        GATEWAY_ADDRESS,
+        "-auth_uri",
+        authority,
+        "-cid_str",
+        &dialog,
+        "-sf",
+        steps,
+    ]
+    .map(str::to_owned)
 }
 
 struct Telephone {
@@ -269,6 +312,73 @@ impl Drop for Telephone {
     }
 }
 
+/// The last request of a telephone, which otherwise keeps ringing unattended for minutes.
+struct Departure {
+    directory: PathBuf,
+    line: &'static Line,
+    steps: String,
+    requested: bool,
+}
+impl Departure {
+    /// Requires the departure, which an abandoned fixture only attempts.
+    fn complete(mut self) -> anyhow::Result<()> {
+        self.request()
+            .context("the telephone kept its registration")
+    }
+    fn request(&mut self) -> anyhow::Result<()> {
+        self.requested = true;
+        self.line.request(&self.directory, &self.steps)
+    }
+}
+impl Drop for Departure {
+    fn drop(&mut self) {
+        if !self.requested
+            && let Err(error) = self.request()
+        {
+            eprintln!("SIPp fixture kept its registration: {error:#}");
+        }
+    }
+}
+
+/// A telephone that the gateway can call until the fixture ends.
+struct Registered {
+    // The telephone frees its ports before the departure needs them.
+    telephone: Telephone,
+    departure: Departure,
+}
+impl Registered {
+    fn new(
+        directory: &Path,
+        user: &str,
+        password: &str,
+        [registration, line, departure]: [&'static Line; 3],
+        behavior: &str,
+        limit: &str,
+    ) -> anyhow::Result<Self> {
+        crate::operations::private_directory(directory)?;
+        let file = format!("{}.xml", line.report);
+        crate::operations::private_file(&directory.join(&file), behavior.as_bytes())?;
+        let arrival = scenario(user, true, true, true, password, Duration::ZERO);
+        registration.request(directory, &arrival)?;
+        let departure = Departure {
+            directory: directory.to_owned(),
+            line: departure,
+            steps: self::departure(user, password),
+            requested: false,
+        };
+        let role = ["-sf", &format!("/artifacts/{file}")];
+        Ok(Self {
+            telephone: Telephone::answer(directory, line, &role, limit)?,
+            departure,
+        })
+    }
+    fn finish(self, directory: &Path, limit: Duration) -> anyhow::Result<()> {
+        self.telephone.finish(directory, limit)?;
+        drop(self.telephone);
+        self.departure.complete()
+    }
+}
+
 /// Reads the password that the telephone line and the handset share.
 pub fn gateway_password(installation: &Path) -> anyhow::Result<String> {
     std::fs::read_to_string(installation.join("config/secrets.env"))?
@@ -278,66 +388,41 @@ pub fn gateway_password(installation: &Path) -> anyhow::Result<String> {
         .context("missing gateway secret")
 }
 
-pub struct Carrier(Telephone);
+/// The telephone line of the lab, which answers one call from a phone of the home.
+pub struct Carrier(Registered);
 impl Carrier {
-    pub fn start(directory: &Path) -> anyhow::Result<Self> {
-        Telephone::answer(directory, &CARRIER_LINE, &["-sn", "uas"], "120s").map(Self)
+    pub fn start(directory: &Path, password: &str, number: &str) -> anyhow::Result<Self> {
+        let behavior = answering("fxo", &format!("INVITE sip:{number}@"));
+        let lines = [&CARRIER_REGISTRATION, &CARRIER_LINE, &CARRIER_DEPARTURE];
+        Registered::new(directory, "fxo", password, lines, &behavior, "120s").map(Self)
     }
-    pub fn finish(&self, directory: &Path) -> anyhow::Result<()> {
+    /// Waits for the end of the call, and unregisters the telephone line.
+    pub fn finish(self, directory: &Path) -> anyhow::Result<()> {
         self.0.finish(directory, COMPLETION)
     }
 }
 
 /// The lab handset, which receives one call and waits for the gateway to end it.
-pub struct Handset(Telephone);
+pub struct Handset(Registered);
 impl Handset {
     /// Registers a handset that answers its call.
     pub fn answering(directory: &Path, password: &str) -> anyhow::Result<Self> {
-        Self::register(directory, password, authentication::HANDSET_ANSWER)
+        Self::register(
+            directory,
+            password,
+            &answering("handset", "INVITE sip:handset@"),
+        )
     }
     /// Registers a handset that rings until the caller leaves.
     pub fn ringing(directory: &Path, password: &str) -> anyhow::Result<Self> {
         Self::register(directory, password, HANDSET_RINGING)
     }
     fn register(directory: &Path, password: &str, behavior: &str) -> anyhow::Result<Self> {
-        crate::operations::private_directory(directory)?;
-        for (line, scenario) in [
-            (
-                &HANDSET_REGISTRATION,
-                scenario("handset", true, true, true, password, Duration::ZERO),
-            ),
-            (&HANDSET_LINE, behavior.to_owned()),
-        ] {
-            crate::operations::private_file(
-                &directory.join(format!("{}.xml", line.report)),
-                scenario.as_bytes(),
-            )?;
-        }
-        HANDSET_REGISTRATION.run(
-            directory,
-            &["--rm"],
-            &[
-                GATEWAY_ADDRESS,
-                "-auth_uri",
-                GATEWAY_ADDRESS,
-                "-sf",
-                "/artifacts/handset-registration.xml",
-            ],
-            "8s",
-        )?;
-        check_client_report(&std::fs::read_to_string(
-            directory.join("handset-registration.csv"),
-        )?)?;
-        Telephone::answer(
-            directory,
-            &HANDSET_LINE,
-            &["-sf", "/artifacts/handset.xml"],
-            "60s",
-        )
-        .map(Self)
+        let lines = [&HANDSET_REGISTRATION, &HANDSET_LINE, &HANDSET_DEPARTURE];
+        Registered::new(directory, "handset", password, lines, behavior, "60s").map(Self)
     }
-    /// Waits for the end of the call, which a patient caller can delay.
-    pub fn finish(&self, directory: &Path) -> anyhow::Result<()> {
+    /// Waits for the end of the call, which a patient caller can delay, and unregisters the handset.
+    pub fn finish(self, directory: &Path) -> anyhow::Result<()> {
         self.0.finish(directory, CALLER_SETUP)
     }
 }
@@ -442,23 +527,18 @@ impl CallerLine {
             &directory.join("caller.ulaw"),
             &crate::caller_tone().collect::<Vec<_>>(),
         )?;
-        let identity = format!("{}-%u@%s", uuid::Uuid::new_v4());
-        let role = [
-            GATEWAY_ADDRESS,
-            "-s",
-            "home",
-            "-auth_uri",
-            &format!("home@{GATEWAY_ADDRESS}"),
-            "-cid_str",
-            &identity,
-            "-sf",
-            "/artifacts/caller.xml",
-        ];
+        let role = client_role(&format!("home@{GATEWAY_ADDRESS}"), "/artifacts/caller.xml");
+        let called = ["-s", "home"];
         let limit = format!("{}s", (call.longest() + CALLER_SETUP).as_secs());
         let telephone = Telephone::start(
             &directory,
             &CALLER_LINE,
-            &[&role[..], &CALLER_TONE_PORTS].concat(),
+            &[
+                &role.each_ref().map(String::as_str)[..],
+                &called,
+                &CALLER_TONE_PORTS,
+            ]
+            .concat(),
             &limit,
             check_client_report,
         )?;
@@ -475,5 +555,70 @@ impl CallerLine {
             Some((telephone, directory)) => telephone.finish(&directory, limit),
             None => Ok(()),
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn the_gateway_never_meets_the_same_dialog_again() {
+    let dialog = || {
+        let role = client_role(GATEWAY_ADDRESS, "/artifacts/registration.xml");
+        let option = role.iter().position(|value| value == "-cid_str");
+        option.map(|at| role[at + 1].clone())
+    };
+    let first = dialog().expect("SIPp repeats its own dialog identity");
+    assert!(
+        !first.contains('@'),
+        "a transaction identity refuses {first}"
+    );
+    assert_ne!(Some(first), dialog());
+}
+
+#[cfg(test)]
+#[test]
+fn a_telephone_that_cannot_leave_fails_its_fixture() {
+    let directory = tempfile::tempdir().unwrap();
+    let departure = Departure {
+        directory: directory.path().join("missing"),
+        line: &HANDSET_DEPARTURE,
+        steps: String::new(),
+        requested: false,
+    };
+    assert!(departure.complete().is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn a_telephone_that_leaves_takes_its_registration_along() {
+    let arrival = scenario("handset", true, true, true, "secret", Duration::ZERO);
+    let leaving = departure("handset", "secret");
+    let requests = arrival.matches("REGISTER sip:").count();
+    assert_eq!(leaving.matches("REGISTER sip:").count(), requests);
+    assert_eq!(leaving.matches("\nExpires: 0\n").count(), requests);
+    assert_eq!(
+        leaving.matches("\nContact: <sip:handset@").count(),
+        requests
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn every_transaction_of_a_telephone_belongs_to_its_dialog() {
+    for register in [true, false] {
+        let steps = scenario("handset", register, true, true, "secret", Duration::ZERO);
+        let mut transactions: Vec<_> = steps
+            .lines()
+            .filter_map(|line| line.split_once(";branch="))
+            .map(|(_, branch)| branch)
+            .collect();
+        assert!(!transactions.is_empty());
+        let strays = transactions
+            .iter()
+            .filter(|branch| !branch.starts_with("z9hG4bK-[call_id]-"));
+        assert_eq!(strays.count(), 0, "{transactions:?}");
+        let requests = steps.matches("<send retrans=").count();
+        transactions.sort_unstable();
+        transactions.dedup();
+        assert!(transactions.len() >= requests, "{transactions:?}");
     }
 }

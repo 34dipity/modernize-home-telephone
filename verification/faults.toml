@@ -272,20 +272,6 @@ previous_gap = "A zero process exit alone cannot establish that a nonempty expec
 enforcement = "Empty, truncated, duplicated, zero-call, failed, and unfinished counter reports are rejected."
 
 [[cases]]
-source = "crates/phone-server/tests/gateway_contract.rs"
-test = "gateway_websockets_refuse_messages_larger_than_the_declared_transport_bound"
-invariant = "Gateway WebSocket frames and messages cannot exceed the declared 512 KiB transport bound."
-previous_gap = "Application field checks did not restrict the communication library's much larger default message allocation."
-enforcement = "A real WebSocket peer sends the exact bound and one byte beyond it, requiring successful delivery and a capacity error respectively."
-
-[[cases]]
-source = "crates/phone-server/tests/gateway_contract.rs"
-test = "gateway_events_refuse_unbounded_channel_identifiers"
-invariant = "Gateway events carry only bounded nonempty channel identifiers without control characters."
-previous_gap = "Event tests used one valid channel and did not cover unbounded identifiers."
-enforcement = "Empty, oversized, and multiline identifiers are refused, while an identifier at the bound is accepted."
-
-[[cases]]
 source = "xtask/tests/update_flow.rs"
 test = "recovery_errors_preserve_both_the_primary_failure_and_the_failed_recovery_operation"
 invariant = "A recovery failure cannot erase the primary operation failure."
@@ -305,27 +291,6 @@ test = "successful_recording_jobs_preserve_call_faults_and_clear_only_their_own_
 invariant = "Successful background work cannot erase a fault from a different call operation."
 previous_gap = "One generic error field was cleared by every successful job, hiding the failure that ended AI screening."
 enforcement = "Successful capture and processing preserve AI and unknown call faults while clearing only the two job error codes they own."
-
-[[cases]]
-source = "crates/phone-server/tests/admission_faults.rs"
-test = "a_failed_admission_commit_closes_its_external_channel_without_requiring_a_call_row"
-invariant = "Every admitted external channel has a cleanup path even when the call transaction fails."
-previous_gap = "The controller tests always allowed the initial SQLite insert, and the pure ownership model excluded database effects."
-enforcement = "A SQLite rejection trigger injects the failure before a call exists, and the HTTP fixture observes deletion of the original channel."
-
-[[cases]]
-source = "crates/phone-server/tests/recovery_faults.rs"
-test = "startup_freezes_recording_jobs_until_gateway_reconciliation_succeeds"
-invariant = "Recovery must finish before background jobs may download or delete gateway recordings."
-previous_gap = "Independent worker tests started with an already usable gateway and did not exercise startup ordering."
-enforcement = "The worker pause flag starts enabled, and an unreachable gateway must leave the flag enabled."
-
-[[cases]]
-source = "crates/phone-server/tests/recovery_faults.rs"
-test = "candidate_health_requires_the_event_stream_and_completed_reconciliation"
-invariant = "A paused update candidate is healthy only after its event stream connects and resource reconciliation succeeds."
-previous_gap = "The previous health probe checked a REST application name without checking the controller that consumes events."
-enforcement = "The real HTTP route is tested against missing WebSocket support, failed reconciliation, and a healthy paused candidate."
 
 [[cases]]
 source = "crates/phone-server/tests/postcall_faults.rs"
@@ -389,20 +354,6 @@ test = "administrative_paths_resolve_existing_aliases_and_refuse_parent_traversa
 invariant = "Equivalent installation paths share containment checks and operation locks."
 previous_gap = "Lexical path prefix checks did not account for parent traversal or symlink aliases."
 enforcement = "Canonical existing ancestors resolve aliases, and administrative paths containing parent traversal are refused."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "an_admission_error_cannot_leave_the_external_line_owned_forever"
-invariant = "An offered call must eventually release ownership if admission effects fail."
-previous_gap = "Terminal state proofs excluded the offered state timeout and could not establish recovery from malformed stored settings."
-enforcement = "Malformed persisted settings inject the admission fault, the offered deadline is explicit in the pure core, and Kani verifies every phase deadline."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "failed_hangup_quarantines_resources_and_retries_without_deleting_or_reassigning_the_call"
-invariant = "Publishing an ended call does not release ownership until gateway cleanup succeeds."
-previous_gap = "A terminal call row was previously treated as sufficient evidence that external resources were gone."
-enforcement = "Failed DELETE responses keep the line quarantined, refuse deletion and new admission, and recover after the gateway succeeds."
 
 [[cases]]
 source = "crates/phone-server/tests/maintenance_contract.rs"
@@ -677,13 +628,6 @@ previous_gap = "Production configuration required an OpenAI provider even for or
 enforcement = "The complete production configuration must accept the explicit provider selection while existing HTTPS and identity checks remain required."
 
 [[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "ai_off_rings_unknown_callers_without_answering_recording_or_voicemail"
-invariant = "Unknown callers ring normally with AI off and unanswered calls end without automatic media."
-previous_gap = "Missing AI reception still answered the line and started a recording before fallback."
-enforcement = "An HTTP observer and persisted call state reject automatic answering, recordings, media creation, and voicemail during an unanswered call."
-
-[[cases]]
 source = "crates/phone-server/tests/postcall_faults.rs"
 test = "ai_off_never_sends_preserved_recordings_to_a_provider"
 invariant = "AI off prevents cloud inference for preserved recordings even when a credential exists."
@@ -722,20 +666,6 @@ test = "the_published_asterisk_configuration_upgrades_with_its_original_credenti
 invariant = "An installation initialized by the published Asterisk release can use its existing credentials after the update."
 previous_gap = "The migration recognized only the most recent generated SIP configuration."
 enforcement = "The test restores the published endpoint settings and compares the native credentials and the original file after migration."
-
-[[cases]]
-source = "deploy/rusterisk/browser_media_binding_test.rs"
-test = "browser_media_binding"
-invariant = "A browser on a separate host can exchange audio while signaling stays on loopback."
-previous_gap = "The gateway advertised its local network address while binding the media socket to loopback."
-enforcement = "The ARM64 gateway build tests the browser media address, the loopback fallback, and the ordinary SIP binding."
-
-[[cases]]
-source = "deploy/rusterisk/control_report_delivery_test.rs"
-test = "failed_control_delivery_preserves_rtp"
-invariant = "A failed control report does not end an active audio stream."
-previous_gap = "A test that stopped after one audio packet observed only the final control report."
-enforcement = "The ARM64 gateway test observes a failed periodic report, receives the next audio packet, and observes a failed goodbye report after shutdown."
 
 [[cases]]
 source = "xtask/tests/gateway_migration.rs"
@@ -777,14 +707,14 @@ source = "xtask/tests/asterisk.rs"
 test = "rendered_gateway_has_authenticated_ports_and_native_fallback"
 invariant = "Registered endpoints retain digest-based identification when caller identity differs from the endpoint name."
 previous_gap = "Global identifier ordering did not opt endpoints into auth_username, and a broad lab IP match could hide the missing endpoint configuration."
-enforcement = "Native rendering checks require digest and AOR identification without production IP matching, and seven isolated SIP dialogs verify registration, caller identity, and authentication refusal."
+enforcement = "Native rendering checks require digest and AOR identification without production IP matching, and isolated SIP dialogs verify registration, caller identity, and authentication refusal."
 
 [[cases]]
 source = "xtask/tests/sip_authentication.rs"
-test = "gateway_observations_require_the_authenticated_endpoint_context_and_original_number"
-invariant = "SIP acceptance observations identify exactly one intended endpoint, context, and unchanged telephone number."
-previous_gap = "A prefix-only channel check accepted a different endpoint whose name began with the expected endpoint name."
-enforcement = "Independent native counterexamples change each channel property and reject empty, malformed, and duplicated ARI channel inventories."
+test = "an_answering_phone_checks_the_invitation_that_it_receives"
+invariant = "A phone receives the unchanged telephone number of the caller, or the dialed number on the telephone line."
+previous_gap = "Only the gateway reported the caller, so an invitation that lost the number on its way to the phone passed."
+enforcement = "The answering phone matches the received invitation, and SIPp fails its call without a match."
 
 [[cases]]
 source = "xtask/tests/sip_authentication.rs"
@@ -802,24 +732,17 @@ enforcement = "The scenario sends ACK and BYE to the received Contact, and a see
 
 [[cases]]
 source = "xtask/tests/sip_authentication.rs"
-test = "the_call_fixture_changes_only_the_lines_that_need_the_telephone_server"
+test = "each_phone_dials_the_number_that_its_route_expects"
 invariant = "The call fixture exercises the listener, ports, and endpoints of a real installation."
 previous_gap = "The fixture rewrote the listener to a loopback address before each campaign and hid the shipped wildcard listener."
-enforcement = "The fixture's settings equal the rendered settings except for two dialplan lines, and a private network supplies the addresses."
+enforcement = "The fixture starts the gateway with the rendered settings, the phones dial the shipped routes, and a private network supplies the addresses."
 
 [[cases]]
 source = "xtask/tests/sip_authentication.rs"
-test = "a_connected_call_needs_both_answered_phones_and_the_original_number"
+test = "a_connected_call_needs_both_answered_phones_in_one_conversation"
 invariant = "An answered call stays connected after the gateway's acknowledgment wait ends."
 previous_gap = "Every fixture call ended after one second, so a call that the gateway dropped after 32 seconds passed."
 enforcement = "A call with every shipped setting lasts 35 seconds, and the observed connection must outlast the acknowledgment wait."
-
-[[cases]]
-source = "deploy/rusterisk/telephone_contact_replacement_test.rs"
-test = "authenticated_registration_replaces_only_previous_contacts"
-invariant = "An authenticated replacement can receive calls after the previous contact disconnects."
-previous_gap = "The gateway rejected a second browser contact until the first registration expired."
-enforcement = "Registrar tests cover contact replacement, refresh, capacity refusal, and another address, and the browser answers a call after the previous tab closes."
 
 [[cases]]
 source = "xtask/src/manager.rs"
@@ -836,18 +759,53 @@ previous_gap = "A destructor only logged removal failures, allowing the fixture 
 enforcement = "Explicit cleanup propagates failures, and the cleanup test verifies failure propagation, retry, and idempotence."
 
 [[cases]]
-source = "deploy/rusterisk/recording_backlog_test.rs"
-test = "recording_finish_preserves_a_second_of_buffered_audio"
-invariant = "A recording retains every accepted audio frame through a short storage stall and finalization."
-previous_gap = "A three-frame queue lost voicemail recordings when the storage worker fell more than 60 milliseconds behind."
-enforcement = "A paused storage consumer accepts 50 distinct frames, resumes partial draining, and publishes every frame in order."
-
-[[cases]]
 source = "xtask/tests/package_contract.rs"
 test = "every_image_compiles_the_sources_of_its_own_checkout"
 invariant = "The binaries of each image match the source in its build context."
 previous_gap = "A shared Cargo target directory reused files of another checkout, and the first test read only the two packaged images."
 enforcement = "Every Dockerfile keeps workspace targets in source-specific Docker layers and caches registry downloads independently."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "a_ready_telephone_already_runs_its_recording_jobs"
+invariant = "A telephone that reports readiness already runs its recording jobs."
+previous_gap = "The storage lab alone started a job right after the readiness, and the job sometimes found the earlier pause."
+enforcement = "An observer reads the pause at each of 500 changes to readiness, and the earlier order fails the test."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "a_transcript_needs_a_recording_without_a_recording_section"
+invariant = "An installation without recording settings records the call that its transcript needs."
+previous_gap = "Each recording test supplied the recording settings, so the missing section had no test."
+enforcement = "The test connects a call for each transcript provider, with and without its key."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "an_answered_call_waits_for_its_audio_without_the_ringing_limit"
+invariant = "An answer ends the ringing limit before the first audio arrives."
+previous_gap = "Each test moved from ringing directly to the conversation, so no limit ended between the answer and the audio."
+enforcement = "The test keeps an answered call without audio past its ringing limit and then connects it."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "maintenance_waits_for_a_call_without_a_history"
+invariant = "A person on any call of the gateway prevents maintenance."
+previous_gap = "The maintenance test confirmed that a call rings without a history, and never asked for another stop during that call."
+enforcement = "The server counts each call of the gateway, and the update asks again before it stops the old version."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "a_failed_comparison_with_the_gateway_is_repeated"
+invariant = "A telephone that failed to compare its calls with the gateway compares them again."
+previous_gap = "The history failures of the earlier tests started after the comparison."
+enforcement = "The test makes the history refuse the comparison and then expects readiness without another lost stream."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "an_unsaved_end_never_silences_the_next_call"
+invariant = "The phones ring for a new call while the history refuses the end of the previous call."
+previous_gap = "The locked history test unlocked the history before it offered the next call."
+enforcement = "The test offers the next call while the history still refuses each event."
 
 [[cases]]
 source = "crates/phone-server/tests/console_contract.rs"
@@ -1053,34 +1011,6 @@ previous_gap = "A diagnostic escaped its intended line breaks and left connectio
 enforcement = "A stale submission remains consumed with no write, its explanation keeps line breaks and a reconciliation command, and a refused connection receives a readable explanation."
 
 [[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "a_terminal_ingress_cannot_be_admitted_again_or_block_the_next_call"
-invariant = "One gateway ingress channel can create at most one incoming call."
-previous_gap = "Admission recognized a repeated channel only while its first call still owned the line."
-enforcement = "Replay a completed ingress and require refusal, one original record, no repeated ringing, and admission of a distinct channel with the same caller."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "deleting_history_does_not_allow_a_retired_ingress_to_ring_again"
-invariant = "Deleting call history cannot reopen a consumed gateway ingress."
-previous_gap = "No admission identity survived terminal cleanup or deletion of its call record."
-enforcement = "Delete a completed call, replay its ingress, and require no call record or ringing while a distinct ingress remains admissible."
-
-[[cases]]
-source = "crates/phone-server/tests/store_contract.rs"
-test = "ingress_consumption_survives_deletion_retention_and_restart"
-invariant = "Consumed ingress identities survive history deletion and restart without suppressing a new channel generation."
-previous_gap = "Admission identities disappeared with live resources."
-enforcement = "Reopen after deletion and retention, refuse an equivalent timestamp, and accept the same ID with a new creation instant."
-
-[[cases]]
-source = "crates/phone-server/tests/store_contract.rs"
-test = "ingress_event_and_resource_admission_roll_back_together"
-invariant = "Ingress consumption, its initial event, and root resource commit atomically."
-previous_gap = "No storage fault exercised ingress identity consumption with event and resource insertion."
-enforcement = "Abort event and resource inserts separately, require complete rollback, and then accept the same ingress."
-
-[[cases]]
 source = "crates/phone-server/tests/store_contract.rs"
 test = "ingress_schema_migration_preserves_previous_calls_and_refuses_future_versions"
 invariant = "Schema migration preserves existing calls and refuses unknown database versions."
@@ -1088,158 +1018,11 @@ previous_gap = "No migration test covered persistent ingress protection."
 enforcement = "Migrate a previous schema with retained calls, verify its version, and reject a newer unsupported version."
 
 [[cases]]
-source = "crates/phone-server/tests/gateway_contract.rs"
-test = "ingress_identity_requires_valid_creation_metadata_and_normalizes_offsets"
-invariant = "Ingress identity includes a validated canonical creation instant."
-previous_gap = "A process restart can reuse an Asterisk channel ID."
-enforcement = "Normalize equivalent offsets, distinguish creation instants, and refuse missing or invalid identity metadata."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "stale_gateway_events_cannot_reuse_or_terminate_another_channel_generation"
-invariant = "Lifecycle events belong to the exact channel generation that produced them."
-previous_gap = "Active root matching discarded channel creation metadata."
-enforcement = "Deliver a stale terminal event through the gateway WebSocket, wait for a causal event barrier, and preserve the newer call while refusing competing generations."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "rejected_ingress_cleanup_failure_blocks_admission_until_reconciled"
-invariant = "Rejected live ingress remains recoverable after cleanup failure."
-previous_gap = "A refused ingress could return without tracking an orphan channel."
-enforcement = "Fail rejected-channel deletion, require quarantine and durable tracking, then reconcile before admitting another call."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "rejected_orphan_quarantine_preserves_the_active_call"
-invariant = "Unowned-channel quarantine preserves an already-owned live call."
-previous_gap = "The unavailable gate could delete the active root before checking its identity."
-enforcement = "Fail orphan cleanup beside an active call and require idempotent acceptance of its live root without ending it."
-
-[[cases]]
-source = "crates/phone-server/tests/store_contract.rs"
-test = "concurrent_ingress_admission_commits_one_initial_event"
-invariant = "Concurrent ingress attempts can commit one initial call and event."
-previous_gap = "A second active-call constraint could mask missing ingress deduplication."
-enforcement = "Require one explicit replay outcome, one accepted outcome, and one call, event, outbox row, and root."
-
-[[cases]]
 source = "crates/phone-server/tests/store_contract.rs"
 test = "a_failed_ingress_migration_preserves_the_previous_schema"
 invariant = "Failed migration leaves the previous schema and retained data intact."
 previous_gap = "An interrupted multi-statement migration could leave a partial ingress table."
 enforcement = "Force migration failure after table creation and require the previous version without the new table."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "malformed_ingress_cannot_delete_live_root_or_peer_channels"
-invariant = "Invalid ingress metadata cannot delete channels belonging to the active call."
-previous_gap = "Orphan rejection tests omitted malformed events naming an active root or peer."
-enforcement = "Reject missing creation metadata for the live root and both peers, preserve resources and readiness, and accept the valid repeated root without gateway effects."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "gateway_admission_preserves_numbers_and_normalizes_unavailable_callers"
-invariant = "Gateway admission preserves numeric callers and normalizes unavailable incoming identity."
-previous_gap = "Controller tests checked call phases without asserting caller identity across directions."
-enforcement = "Admit numbered incoming, unavailable incoming, and numbered outgoing calls and verify their persisted caller and direction independently."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "valid_peer_replays_preserve_ringing_and_connected_calls"
-invariant = "Valid repeated ingress cannot delete a channel retained by the active call."
-previous_gap = "Ownership tests supplied missing creation metadata and omitted the busy admission branch."
-enforcement = "Offer valid ringing peers and the connected winner and require no gateway request or phase change."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "endpoint_replays_preserve_the_winner_and_discard_late_losers"
-invariant = "Repeated endpoint events preserve the winner while late losing endpoints remain disposable."
-previous_gap = "Endpoint rejection deleted a connected winner and phase assertions could not observe the fake gateway deletion."
-enforcement = "Replay native endpoint events, use causal barriers, reject winner deletion requests, and require deletion of the late loser."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "failed_busy_channel_cleanup_quarantines_the_orphan_and_preserves_the_call"
-invariant = "Failed cleanup during busy admission preserves the current call and tracks the orphan for recovery."
-previous_gap = "Busy admission logged deletion failures without durable tracking or quarantine."
-enforcement = "Fail deletion of an unconsumed foreign root, preserve the live owner, then release and reconcile before another call."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "gateway_start_events_preserve_inbound_and_outbound_identity"
-invariant = "Gateway start events preserve incoming identity and use the outgoing dial target."
-previous_gap = "Direct control offers bypassed native event dispatch."
-enforcement = "Send incoming and outgoing WebSocket events and verify distinct persisted calls, caller values, direction, and termination."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "browser_originator_events_dial_the_carrier_for_the_owned_root"
-invariant = "A browser originator can dial the carrier through its currently owned root."
-previous_gap = "No native originator event checked the root ownership guard."
-enforcement = "Deliver foreign and owned originator events with causal barriers and require carrier origination for the owned root."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "gateway_terminal_events_end_the_owned_root_and_winning_peer"
-invariant = "Valid terminal events release the current root or winning peer."
-previous_gap = "Stale event refusal lacked positive terminal event observations."
-enforcement = "Exercise both gateway terminal event variants against the root and winner and require persisted termination and released ownership."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "quarantined_calls_keep_their_deadline_and_end_once"
-invariant = "Orphan quarantine preserves the current call through its normal terminal deadline."
-previous_gap = "Immediate assertions could finish before an incorrect reconciliation tick destroyed ownership."
-enforcement = "Fail orphan deletion during an active call, wait for its normal no-answer deadline, and require one terminal event and subsequent admission."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "a_replayed_ingress_leaves_a_new_channel_generation_with_the_same_id_alone"
-invariant = "Replay cleanup deletes a channel only while the gateway still lists the replayed generation."
-previous_gap = "Replay cleanup deleted by channel identifier, so a reused identifier could end a new incoming call."
-enforcement = "Replay a retired ingress while the gateway lists a successor with the same identifier and count channel deletions."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "resuming_admission_cannot_reconcile_away_a_live_call"
-invariant = "Resuming admission refuses to reconcile while a live call awaits recovery."
-previous_gap = "A resume request reconciled gateway resources and released the line without ending the call."
-enforcement = "Fail a rejected channel cleanup during a ringing call, then request resume and check the call phase and line owner."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "unanswered_calls_end_without_a_message_in_both_directions"
-invariant = "An unanswered call ends without a recorded message in both directions, even with transcripts configured."
-previous_gap = "Configured transcripts also selected the AI reception, which answered the line after the ringing deadline."
-enforcement = "Use short controller deadlines with the mock provider, and require the no-answer reason without a capture stop for incoming and outgoing calls."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "each_cleanup_failure_retains_ownership_until_retry_succeeds"
-invariant = "Every independent gateway cleanup failure retains ownership until a successful retry."
-previous_gap = "Simultaneous channel and bridge failures masked weakened failure accumulation and recording-stop failures were absent."
-enforcement = "Fail recording stop, channel deletion, and bridge deletion independently while other operations succeed, refuse reassignment, then recover."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "normal_cleanup_preserves_a_pending_gateway_ingress"
-invariant = "Ordinary call cleanup cannot delete a later ingress awaiting admission."
-previous_gap = "An empty gateway snapshot hid unnecessary global reconciliation after normal cleanup."
-enforcement = "Advertise a pending application channel during normal hangup, reject its deletion, and admit the distinct next call."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "endpoint_identity_guards_reject_each_invalid_condition"
-invariant = "Endpoint admission requires both the current call identity and a tracked peer."
-previous_gap = "A foreign endpoint also carried a foreign call identity, masking weakened independent guards."
-enforcement = "Reject a tracked peer with a foreign call identity without deletion, and delete an untracked peer with the correct call identity without connecting it."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "explicit_recording_captures_ordinary_calls_without_ai_or_provider_media"
-invariant = "Explicit recording operates independently of AI reception after endpoint answer."
-previous_gap = "The recording guard required AI reception, so ordinary calls with AI off never started capture."
-enforcement = "An answered endpoint must start exactly one recording without provider media or announcement playback, and its capture must stop before channel deletion."
 
 [[cases]]
 source = "crates/phone-server/tests/manual_retention.rs"
@@ -1282,13 +1065,6 @@ test = "nas_reports_refuse_missing_repeated_skipped_and_retried_cases"
 invariant = "Only an exact complete native NAS campaign satisfies the release gate."
 previous_gap = "The release gate had no native SMB campaign inventory."
 enforcement = "Reject empty, missing, repeated, skipped, retried, unknown, and duplicated-completion reports."
-
-[[cases]]
-source = "crates/phone-server/tests/controller_shutdown.rs"
-test = "shutdown_releases_the_actor_database_owner_before_returning"
-invariant = "Completed shutdown releases the actor's database ownership before another instance opens it."
-previous_gap = "Shutdown acknowledged cancellation before the actor dropped its store handle."
-enforcement = "Repeat immediate close and reopen on a multithreaded runtime without waiting for a favorable schedule."
 
 [[cases]]
 source = "crates/phone-server/tests/manual_retention.rs"
@@ -1347,13 +1123,6 @@ previous_gap = "Separate validators rejected legitimate spaced names without a s
 enforcement = "Accept account spaces, domain separators, and the exact byte limit while rejecting blank names, command syntax, controls, and oversized values."
 
 [[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "a_full_recording_spool_preserves_calls_and_recovers_after_space_is_freed"
-invariant = "A full recording spool suspends capture while preserving ordinary calls and permits recording after capacity recovers."
-previous_gap = "Capture tests checked the reservation policy without observing connected calls across an actual spool quota failure."
-enforcement = "Fill the configured spool quota, require a connected unrecorded call, free space, and require the next connected call to start capture without AI media."
-
-[[cases]]
 source = "crates/phone-server/tests/config_contract.rs"
 test = "nas_directory_segments_match_the_archive_adapters_input_limits"
 invariant = "Configuration validation refuses directory segments that the NAS adapter cannot address."
@@ -1368,13 +1137,6 @@ previous_gap = "No caller directory existed, so archive identity, size, format, 
 enforcement = "Serve each fault from a loopback fixture after a successful sync and compare the index bytes, a lookup, and the data directory entries."
 
 [[cases]]
-source = "crates/phone-server/tests/controller_contract.rs"
-test = "admission_continues_without_a_label_when_the_directory_cannot_answer"
-invariant = "A missing, damaged, or locked caller directory admits the call within the lookup bound and without a label."
-previous_gap = "Admission had no external read before the call was created."
-enforcement = "Offer real calls against absent, corrupt, and exclusively locked SQLite indexes and bound the admission time."
-
-[[cases]]
 source = "crates/phone-server/tests/ntfy_contract.rs"
 test = "directory_labels_lead_the_message_only_when_they_are_visible_and_bounded"
 invariant = "Only nonempty, control-free directory labels of at most 512 bytes enter the ntfy message, and never for an invalid caller."
@@ -1387,3 +1149,143 @@ test = "isolated_smb_archive_preserves_verified_audio_and_recovers_durable_work"
 invariant = "Native SMB effects preserve verified audio and durable ownership through storage and process faults."
 previous_gap = "Database and HTTP mocks left authentication, remote disk exhaustion, child cancellation, and runtime-user permissions unobserved."
 enforcement = "Execute the bounded native SMB binary with synthetic data; the independent case collector requires the complete expected inventory."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "a_call_that_the_history_refuses_waits_for_the_fallback_of_the_gateway"
+invariant = "A call that the history can't store still reaches the handset, and the next call works."
+previous_gap = "The controller tests always allowed the initial SQLite insert."
+enforcement = "A trigger refuses one insert, and the gateway must keep that call without a choice while the next call rings."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "a_refused_hangup_is_repeated_until_the_line_is_free"
+invariant = "An ended call occupies the line until the gateway confirms its end."
+previous_gap = "A terminal call row was previously treated as sufficient evidence that external resources were gone."
+enforcement = "A refused DELETE must keep the call undeletable, and the next call must ring after the gateway accepts the repeated request."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "a_caller_without_a_number_stays_anonymous"
+invariant = "A caller without a usable number never enters the history under another identity."
+previous_gap = "Controller tests checked call phases without asserting caller identity across directions."
+enforcement = "Offer empty, textual, and malformed caller numbers and require the anonymous caller."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "an_unanswered_call_stops_ringing"
+invariant = "An unanswered call ends without a recorded message."
+previous_gap = "Configured transcripts also selected the AI reception, which answered the line after the ringing deadline."
+enforcement = "Use a short ringing deadline and require the no-answer reason and the end of the call in the gateway."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "a_conversation_is_recorded_after_both_people_can_talk"
+invariant = "Explicit recording operates independently of AI reception after an answer."
+previous_gap = "The recording guard required AI reception, so ordinary calls with AI off never started capture."
+enforcement = "A connected call with AI off must start exactly one recording."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "a_full_store_leaves_the_conversation_without_a_recording"
+invariant = "A full recording store suspends capture while preserving the conversation."
+previous_gap = "Capture tests checked the reservation policy without observing connected calls across an actual quota failure."
+enforcement = "Fill the configured quota and require a connected call without a recording request."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "a_directory_that_cannot_answer_never_delays_the_ringing"
+invariant = "A damaged or locked caller directory never delays the phones beyond the lookup bound."
+previous_gap = "Admission had no external read before the call was created."
+enforcement = "Offer calls against a corrupt and an exclusively locked SQLite index and bound the time until the phones ring."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "shutdown_releases_the_database_before_returning"
+invariant = "Completed shutdown releases the database before another instance opens it."
+previous_gap = "Shutdown acknowledged cancellation before the actor dropped its store handle."
+enforcement = "Repeat immediate close and reopen on a multithreaded runtime without waiting for a favorable schedule."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "recording_jobs_wait_for_the_gateway_and_for_the_end_of_the_call"
+invariant = "Recovery must finish before background jobs may download or delete gateway recordings."
+previous_gap = "Independent worker tests started with an already usable gateway and did not exercise startup ordering."
+enforcement = "The recording jobs must stay paused without the gateway, and the line must keep its own call from them."
+
+[[cases]]
+source = "crates/phone-server/tests/recovery_faults.rs"
+test = "a_candidate_is_healthy_after_the_gateway_lists_its_calls"
+invariant = "A paused update candidate becomes healthy after it compared its history with the calls of the gateway."
+previous_gap = "The previous health probe checked an application name without checking the controller that consumes events."
+enforcement = "The real HTTP route must report health for a paused candidate with a live event stream."
+
+[[cases]]
+source = "crates/phone-server/tests/recovery_faults.rs"
+test = "a_candidate_without_the_event_stream_stays_unhealthy"
+invariant = "A paused update candidate is unhealthy while the gateway refuses its event stream."
+previous_gap = "The previous health probe checked an application name without checking the controller that consumes events."
+enforcement = "The gateway refuses the event stream, and the real HTTP route must report the failure."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "a_restarted_server_rings_the_call_that_it_only_saved"
+invariant = "A restarted server continues a call that it saved before it chose the phones."
+previous_gap = "The restart tests interrupted ringing and connected calls, and never a call between its row and its first choice."
+enforcement = "The test saves only the incoming row, lets the gateway offer the same call, and requires one choice and no hangup."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "an_unsaved_ringing_still_has_its_limit"
+invariant = "The phones stop ringing at their limit even when the history refuses the ringing row."
+previous_gap = "The refused rows of the earlier tests belonged to the start or the end of a call."
+enforcement = "The test refuses the exact ringing row and requires the end of the call at its limit."
+
+[[cases]]
+source = "crates/phone-server/tests/call_control.rs"
+test = "an_ended_stream_never_proves_that_the_server_knows_the_calls"
+invariant = "A candidate is healthy only while the stream that listed its calls is open."
+previous_gap = "The readiness tests waited until the server processed the end of the stream."
+enforcement = "The test keeps the server busy, ends two streams, and reads the readiness before and after a late list."
+
+[[cases]]
+source = "xtask/tests/manager.rs"
+test = "a_restored_backup_returns_the_data_of_the_gateway"
+invariant = "A restored installation starts its gateway with the data from the backup."
+previous_gap = "The rehearsal compared recordings, and no check looked for the calls that the gateway keeps."
+enforcement = "The test restores the database of each gateway generation, and the rehearsal looks for its sample call after each recovery."
+
+[[cases]]
+source = "xtask/tests/manager.rs"
+test = "a_stop_first_refuses_new_calls_and_then_stops_the_gateway"
+invariant = "The server refuses new calls until the gateway stopped."
+previous_gap = "The update test ordered the phases, and no test ordered the containers or the calls between them."
+enforcement = "The test reads the first request of a stop and requires the gateway before the server in the stop order."
+
+[[cases]]
+source = "crates/phone-server/tests/recovery_faults.rs"
+test = "a_stopping_telephone_ends_each_new_call"
+invariant = "Nobody starts a call between the last busy check and the stop of the gateway."
+previous_gap = "The maintenance tests confirmed that calls ring during a backup, and no test started a call right before the stop."
+enforcement = "The admin interface refuses calls in the same step as the busy check, and the test requires the end of a later call."
+
+[[cases]]
+source = "crates/phone-server/tests/call_gateway.rs"
+test = "the_phone_socket_refuses_a_message_beyond_its_limit"
+invariant = "A phone message can't exceed the declared 512 KiB transport bound."
+previous_gap = "Application field checks did not restrict the communication library's much larger default message allocation."
+enforcement = "A real WebSocket peer sends the exact bound and one byte beyond it, requiring successful delivery and a capacity error respectively."
+
+[[cases]]
+source = "crates/phone-server/tests/postcall_faults.rs"
+test = "a_recording_past_its_limit_keeps_the_allowed_beginning"
+invariant = "A recording that the gateway stopped too late keeps its allowed beginning."
+previous_gap = "No test downloaded a recording past the limit, so eight refused downloads deleted the only copy."
+enforcement = "The test downloads twice the allowed length and compares the stored file with the allowed beginning."
+
+[[cases]]
+source = "crates/phone-server/tests/postcall_faults.rs"
+test = "a_captured_recording_leaves_the_gateway"
+invariant = "A recording leaves the gateway only after the home stored its own copy."
+previous_gap = "The capture tests accepted every release request, so a release that the gateway refused stayed unnoticed."
+enforcement = "The gateway requires the generation of the recording, and the test must observe its release after the capture."

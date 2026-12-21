@@ -44,6 +44,8 @@ pub struct Release {
     pub gateway: Image,
 }
 pub const RUSTERISK_RELEASE_SCHEMA: u32 = 2;
+/// A release whose gateway offers its calls through the call API.
+pub const CALL_RELEASE_SCHEMA: u32 = 3;
 
 pub fn image_references(source: &str, build: uuid::Uuid) -> anyhow::Result<(String, String)> {
     ensure!(
@@ -61,8 +63,10 @@ fn digest(value: &str) -> bool {
 }
 pub fn compatible(release: &Release, architecture: &str) -> anyhow::Result<()> {
     ensure!(
-        matches!(release.schema, 1 | RUSTERISK_RELEASE_SCHEMA)
-            && release.architecture == "arm64"
+        matches!(
+            release.schema,
+            1 | RUSTERISK_RELEASE_SCHEMA | CALL_RELEASE_SCHEMA
+        ) && release.architecture == "arm64"
             && architecture == "arm64",
         "deployment requires a Linux ARM64 package"
     );
@@ -369,7 +373,37 @@ impl Installation {
         }
         self.health().context("service did not become ready")
     }
+    /// Enters maintenance, and keeps each new call away from the gateway that stops next.
+    /// The server of an earlier release refuses calls during each maintenance.
+    /// A gateway that already stopped has no call, although its server can never prove that.
+    pub fn refuse_calls(&self) -> anyhow::Result<()> {
+        let refused = self.serve(if self.release.schema == CALL_RELEASE_SCHEMA {
+            Operation::RefuseCalls
+        } else {
+            Operation::Quiesce
+        });
+        if refused.is_err() && !self.gateway_runs()? {
+            return Ok(());
+        }
+        let (_, gateway) = self.names();
+        refused.with_context(|| {
+            format!("a call can still run; if nobody talks, stop the container {gateway} first")
+        })
+    }
+    fn gateway_runs(&self) -> anyhow::Result<bool> {
+        let (_, gateway) = self.names();
+        let gateway = self.container(&gateway)?;
+        Ok(gateway.is_some_and(|gateway| gateway["State"]["Running"] == true))
+    }
     pub fn maintenance(&self, enabled: bool) -> anyhow::Result<()> {
+        self.serve(if enabled {
+            Operation::Quiesce
+        } else {
+            Operation::Resume
+        })
+    }
+    fn serve(&self, operation: Operation) -> anyhow::Result<()> {
+        let enabled = !matches!(operation, Operation::Resume);
         let marker = self.marker();
         let created = if enabled && !marker.try_exists()? {
             private_directory(
@@ -382,14 +416,7 @@ impl Installation {
         } else {
             false
         };
-        let status = self
-            .client
-            .request(if enabled {
-                Operation::Quiesce
-            } else {
-                Operation::Resume
-            })?
-            .status;
+        let status = self.client.request(operation)?.status;
         if status != HTTP_NO_CONTENT && created {
             std::fs::remove_file(&marker)?;
             crate::operations::sync_parent(&marker)?;
@@ -429,10 +456,13 @@ impl Installation {
         );
         Ok(Some(value))
     }
-    pub fn stop_containers(&self) -> anyhow::Result<()> {
+    /// The gateway rings on its own without the server, so the server refuses calls until the gateway stopped.
+    pub fn stop_order(&self) -> [String; 3] {
         let (app, gateway) = self.names();
-        let console = self.console_name();
-        for name in [&console, &app, &gateway] {
+        [gateway, app, self.console_name()]
+    }
+    pub fn stop_containers(&self) -> anyhow::Result<()> {
+        for name in &self.stop_order() {
             if self.container(name)?.is_some() {
                 output(crate::container::command()?.args(["stop", "--time", "20", name]))?;
                 output(crate::container::command()?.args(["rm", name]))?;
@@ -592,6 +622,7 @@ impl Installation {
             copy_tree(&self.directory.join("config"), &staging.join("config"))?;
             copy_tree(&snapshot, &staging.join("data"))?;
             copy_tree(&self.directory.join("spool"), &staging.join("spool"))?;
+            crate::gateway_data::back_up(&self.directory, self.release.schema, &staging)?;
             bundle::seal(&staging, Kind::Backup)?;
             bundle::verify(&staging, Kind::Backup)?;
             std::fs::rename(&staging, destination)?;
@@ -784,7 +815,7 @@ pub fn stop(directory: &Path) -> anyhow::Result<()> {
     let directory = absolute(directory)?;
     let _lock = lock(&directory)?;
     let installation = Installation::open(&directory)?;
-    installation.maintenance(true)?;
+    installation.refuse_calls()?;
     installation.stop_containers()
 }
 pub fn backup(directory: &Path, destination: &Path) -> anyhow::Result<()> {
@@ -808,7 +839,12 @@ impl crate::update_flow::Port for Replacement {
         self.installation.maintenance(true)
     }
     fn backup(&mut self) -> anyhow::Result<()> {
-        self.installation.backup(&self.backup)?;
+        self.installation.backup(&self.backup)
+    }
+    fn quiet(&mut self) -> anyhow::Result<()> {
+        self.installation.refuse_calls()
+    }
+    fn arm(&mut self) -> anyhow::Result<()> {
         atomic_json(
             &journal_path(&self.installation.directory)?,
             &Journal {
@@ -995,7 +1031,7 @@ pub fn lab(directory: &Path) -> anyhow::Result<()> {
         "sources changed during lab image creation"
     );
     let candidate = Release {
-        schema: RUSTERISK_RELEASE_SCHEMA,
+        schema: CALL_RELEASE_SCHEMA,
         source,
         architecture: "arm64".into(),
         app: inspect_image(&app)?,
@@ -1060,7 +1096,7 @@ pub fn doctor(directory: &Path) -> anyhow::Result<()> {
     ])
 }
 fn phone_listener(installation: &Installation) -> anyhow::Result<()> {
-    if installation.release.schema != RUSTERISK_RELEASE_SCHEMA {
+    if installation.release.schema == 1 {
         return Ok(());
     }
     let read = |name| {
@@ -1070,7 +1106,11 @@ fn phone_listener(installation: &Installation) -> anyhow::Result<()> {
     let config: toml::Value = toml::from_str(&read("config/homephone.toml")?)?;
     // The app runs as a lab when the configuration names no mode.
     let lab = config.get("mode").is_none() || crate::rusterisk::is_lab(&config)?;
-    crate::rusterisk::check_phone_listener(&read("config/rusterisk/pjsip.conf")?, lab)
+    if installation.release.schema == RUSTERISK_RELEASE_SCHEMA {
+        crate::rusterisk::check_phone_listener(&read("config/rusterisk/pjsip.conf")?, lab)
+    } else {
+        crate::rusterisk::check_call_listener(&read("config/gateway/rusterisk.toml")?, lab)
+    }
 }
 fn containers_present(installation: &Installation) -> anyhow::Result<()> {
     let (app, gateway) = installation.names();

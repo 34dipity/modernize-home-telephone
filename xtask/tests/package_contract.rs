@@ -2,25 +2,30 @@ use xtask::bundle::{self, Kind};
 
 #[test]
 fn package_sources_match_the_selected_gateway_generation() {
-    let root = tempfile::tempdir().unwrap();
-    sample(root.path());
-    let release_path = root.path().join("release.json");
-    let mut release: xtask::manager::Release =
-        serde_json::from_slice(&std::fs::read(&release_path).unwrap()).unwrap();
-    release.schema = xtask::manager::RUSTERISK_RELEASE_SCHEMA;
-    std::fs::write(&release_path, serde_json::to_vec(&release).unwrap()).unwrap();
-    let manifest = root.path().join("manifest.json");
-    std::fs::remove_file(&manifest).unwrap();
-    bundle::seal(root.path(), Kind::Package).unwrap();
-    assert!(xtask::package::validate(root.path()).is_err());
-    std::fs::rename(
-        root.path().join("gateway-source/asterisk.tar.gz"),
-        root.path().join("gateway-source/rusterisk.tar.gz"),
-    )
-    .unwrap();
-    std::fs::remove_file(&manifest).unwrap();
-    bundle::seal(root.path(), Kind::Package).unwrap();
-    xtask::package::validate(root.path()).unwrap();
+    for schema in [
+        xtask::manager::RUSTERISK_RELEASE_SCHEMA,
+        xtask::manager::CALL_RELEASE_SCHEMA,
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        sample(root.path());
+        let release_path = root.path().join("release.json");
+        let mut release: xtask::manager::Release =
+            serde_json::from_slice(&std::fs::read(&release_path).unwrap()).unwrap();
+        release.schema = schema;
+        std::fs::write(&release_path, serde_json::to_vec(&release).unwrap()).unwrap();
+        let manifest = root.path().join("manifest.json");
+        std::fs::remove_file(&manifest).unwrap();
+        bundle::seal(root.path(), Kind::Package).unwrap();
+        assert!(xtask::package::validate(root.path()).is_err());
+        std::fs::rename(
+            root.path().join("gateway-source/asterisk.tar.gz"),
+            root.path().join("gateway-source/rusterisk.tar.gz"),
+        )
+        .unwrap();
+        std::fs::remove_file(&manifest).unwrap();
+        bundle::seal(root.path(), Kind::Package).unwrap();
+        xtask::package::validate(root.path()).unwrap();
+    }
 }
 
 fn sample(root: &std::path::Path) {

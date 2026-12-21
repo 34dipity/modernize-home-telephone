@@ -1,21 +1,30 @@
 use std::{fs, path::Path};
-use xtask::{operations::initialize_with, rusterisk::prepare_existing};
+use xtask::rusterisk::{Configuration, prepare_existing, render, write};
 
+const SECRETS: &str = "HOMEPHONE_ARI_PASSWORD=privateAriCredential
+HOMEPHONE_SIP_PASSWORD=privateBrowserCredential
+HOMEPHONE_GATEWAY_PASSWORD=privateGatewayCredential
+";
+
+/// An installation that a release before the call API wrote.
 fn installation(root: &Path) -> std::path::PathBuf {
     let directory = root.join("telephone");
-    initialize_with(
-        &directory,
-        "192.0.2.10".parse().unwrap(),
-        "https://phone.example.net".into(),
-        false,
-        |keys| {
-            for name in ["vapid.pem", "dtls.crt", "dtls.key"] {
-                fs::write(keys.join(name), "fixture")?;
-            }
-            Ok(())
-        },
-    )
-    .unwrap();
+    let config = directory.join("config");
+    fs::create_dir_all(&config).unwrap();
+    fs::create_dir_all(directory.join("spool/recording")).unwrap();
+    fs::write(config.join("homephone.toml"), "mode = 'production'\n").unwrap();
+    fs::write(config.join("secrets.env"), SECRETS).unwrap();
+    let input = Configuration {
+        address: "192.0.2.10".parse().unwrap(),
+        ari_password: "privateAriCredential",
+        browser_password: "privateBrowserCredential",
+        gateway_password: "privateGatewayCredential",
+        lab: false,
+    };
+    write(&config, &render(&input).unwrap()).unwrap();
+    for (name, body) in xtask::asterisk::render(&input).unwrap() {
+        fs::write(config.join(name), body).unwrap();
+    }
     directory
 }
 

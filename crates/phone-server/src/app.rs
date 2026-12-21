@@ -11,10 +11,10 @@ const DEV_LOCALHOST_ORIGIN: &str = "http://localhost:5173";
 const DEV_LOOPBACK_ORIGIN: &str = "http://127.0.0.1:5173";
 
 use crate::{
+    call_control::{Control, Failure},
+    call_gateway::CallGateway,
     config::{Config, Mode, valid_number},
-    controller::{Control, Failure},
-    gateway::Ari,
-    model::{Call, Command, Event as CallEvent, Originate, PushSubscription, Settings},
+    model::{Call, Command, Event as CallEvent, PushSubscription, Settings},
     secrets::Secrets,
 };
 use axum::{
@@ -40,7 +40,7 @@ use uuid::Uuid;
 struct App {
     config: Config,
     control: Control,
-    ari: Ari,
+    gateway: CallGateway,
     secrets: Secrets,
     #[cfg(feature = "plugin-nas")]
     archive: Option<phone_plugin_nas::Destination>,
@@ -202,19 +202,26 @@ fn require_admin(app: &App, headers: &HeaderMap) -> Result<(), ApiError> {
 #[serde(deny_unknown_fields)]
 struct Maintenance {
     enabled: bool,
+    /// Ends each new call, because the gateway stops soon.
+    #[serde(default)]
+    refuse_calls: bool,
 }
 #[derive(Serialize, ToSchema)]
 struct SnapshotResult {
     id: Uuid,
 }
-#[utoipa::path(post,path="/api/admin/maintenance",request_body=Maintenance,responses((status=204),(status=409,body=ErrorBody)))]
+#[utoipa::path(post,path="/api/admin/maintenance",request_body=Maintenance,responses((status=204),(status=409,body=ErrorBody),(status=503,body=ErrorBody)))]
 async fn maintenance(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
     Json(input): Json<Maintenance>,
 ) -> Result<StatusCode, ApiError> {
     require_admin(&app, &headers)?;
-    app.control.maintenance(input.enabled).await?;
+    match (input.enabled, input.refuse_calls) {
+        (true, true) => app.control.refuse_calls().await?,
+        (false, true) => return Err(ApiError::invalid()),
+        (enabled, false) => app.control.maintenance(enabled).await?,
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 #[utoipa::path(post,path="/api/admin/snapshot",responses((status=201,body=SnapshotResult),(status=409,body=ErrorBody)))]
@@ -241,31 +248,23 @@ async fn candidate_ready(
     if !app.control.initialized() {
         return Err(Failure::Unavailable.into());
     }
-    let application: serde_json::Value = app
-        .ari
-        .read(&["applications", app.ari.application()], &[])
-        .await
-        .map_err(|_| Failure::Unavailable)?;
-    if application["name"] != app.ari.application() || !app.control.initialized() {
-        return Err(Failure::Unavailable.into());
-    }
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub fn router(config: Config, control: Control, ari: Ari, secrets: Secrets) -> Router {
+pub fn router(config: Config, control: Control, gateway: CallGateway, secrets: Secrets) -> Router {
     #[cfg(feature = "plugin-nas")]
     let archive = crate::recordings::archive_destination(&config, secrets.nas_credentials.as_ref());
     let app = Arc::new(App {
         config,
         control,
-        ari,
+        gateway,
         secrets,
         #[cfg(feature = "plugin-nas")]
         archive,
     });
     let api = Router::new()
         .route("/status", get(status))
-        .route("/calls", get(calls).post(originate))
+        .route("/calls", get(calls))
         .route("/calls/{id}", get(call).delete(delete_call))
         .route("/calls/{id}/commands", post(command))
         .route("/calls/{id}/recording", get(recording))
@@ -346,8 +345,7 @@ async fn status(State(app): State<Arc<App>>) -> Json<Status> {
     Json(service_status(&app))
 }
 fn service_status(app: &App) -> Status {
-    let ai = app.config.ai.provider == "mock"
-        || (app.config.ai.provider == "openai" && app.secrets.openai_key.is_some());
+    let ai = app.config.ai.transcribes(app.secrets.openai_key.is_some());
     let recording = app.config.recording.as_ref();
     Status {
         instance_id: app.config.instance_id,
@@ -389,7 +387,7 @@ async fn call(State(app): State<Arc<App>>, Path(id): Path<Uuid>) -> Result<Json<
         .map(Json)
         .ok_or_else(ApiError::missing)
 }
-#[utoipa::path(delete, path="/api/calls/{id}", params(("id"=Uuid, Path)), responses((status=204), (status=409, body=ErrorBody)))]
+#[utoipa::path(delete, path="/api/calls/{id}", params(("id"=Uuid, Path)), responses((status=204), (status=409, body=ErrorBody), (status=503, body=ErrorBody)))]
 async fn delete_call(
     State(app): State<Arc<App>>,
     Path(id): Path<Uuid>,
@@ -405,7 +403,7 @@ async fn delete_call(
     if let Some(event) = app
         .control
         .store
-        .delete_finished(id, crate::controller::now())
+        .delete_finished(id, crate::model::now())
         .await?
     {
         tracing::info!(
@@ -424,16 +422,6 @@ async fn delete_call(
         .await?;
     }
     Ok(StatusCode::NO_CONTENT)
-}
-#[utoipa::path(post, path="/api/calls", request_body=Originate, responses((status=201, body=Call), (status=409, body=ErrorBody), (status=503, body=ErrorBody)))]
-async fn originate(
-    State(app): State<Arc<App>>,
-    Json(input): Json<Originate>,
-) -> Result<(StatusCode, Json<Call>), ApiError> {
-    Ok((
-        StatusCode::CREATED,
-        Json(app.control.originate(input.number).await?),
-    ))
 }
 #[utoipa::path(post, path="/api/calls/{id}/commands", params(("id"=Uuid, Path)), request_body=Command, responses((status=200, body=Call), (status=409, body=ErrorBody)))]
 async fn command(
@@ -652,7 +640,7 @@ async fn sip(
     {
         return Err(ApiError::invalid());
     }
-    let mut upstream = app.ari.connect_sip().await.map_err(ApiError::from)?;
+    let mut upstream = app.gateway.connect_phone().await.map_err(ApiError::from)?;
     Ok(socket.protocols(["sip"]).max_message_size(MAX_SIP_MESSAGE_BYTES).on_upgrade(move |socket| async move {
         let (mut browser_out, mut browser_in) = socket.split();
         loop {
@@ -711,7 +699,6 @@ async fn subscribe(
         calls,
         call,
         delete_call,
-        originate,
         command,
         settings,
         save_settings,
@@ -731,7 +718,6 @@ async fn subscribe(
         crate::model::Rule,
         Settings,
         Command,
-        Originate,
         CallEvent,
         ErrorBody,
         Status,

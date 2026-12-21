@@ -130,7 +130,7 @@ pub fn abandoned_call(
     )?)?;
     handset
         .finish(directory)
-        .context("the handset kept ringing after the caller gave up")?;
+        .context("the handset did not finish after the caller gave up")?;
     callers.finish()?;
     Ok(["csv", "log"].map(|kind| directory.join(format!("handset.{kind}"))))
 }

@@ -179,6 +179,10 @@ pub fn run(directory: &Path) -> anyhow::Result<()> {
     let sample = sample(&installation, &run.join("sample"))?;
     let recording = PathBuf::from("data/recordings").join(format!("{sample}.wav"));
     let expected = bundle::digest(&directory.join(&recording))?;
+    ensure!(
+        crate::gateway_data::mention(&installation.directory, sample)?,
+        "the gateway kept no data of the sample call"
+    );
     let restored = run.join("restored");
     let operation = (|| -> anyhow::Result<()> {
         replace(
@@ -206,6 +210,10 @@ pub fn run(directory: &Path) -> anyhow::Result<()> {
         ensure!(
             bundle::digest(&directory.join(&recording))? == expected,
             "candidate recovery changed a recording"
+        );
+        ensure!(
+            crate::gateway_data::mention(&directory, sample)?,
+            "candidate recovery lost the data of the gateway"
         );
         let crash_backup = run.join("interrupted-update");
         backup(&directory, &crash_backup)?;
@@ -238,6 +246,10 @@ pub fn run(directory: &Path) -> anyhow::Result<()> {
         ensure!(
             bundle::digest(&restored.join(&recording))? == expected,
             "restore changed the recording"
+        );
+        ensure!(
+            crate::gateway_data::mention(&restored, sample)?,
+            "restore lost the data of the gateway"
         );
         stop(&restored)?;
         boot(&directory)?;

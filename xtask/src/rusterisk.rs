@@ -1,6 +1,7 @@
 pub use crate::asterisk::Configuration;
 use crate::operations::{finish_cleanup, private_directory, private_file, sync_parent};
 use anyhow::{Context, ensure};
+use phone_core::home::{BROWSER, EVERY_PHONE, HANDSET, RECORDINGS_ACCOUNT, RING_SECONDS};
 use std::{
     collections::BTreeMap,
     fs,
@@ -16,6 +17,70 @@ fn phones_reach(address: IpAddr, lab: bool) -> bool {
         && !address.is_unspecified()
         && !address.is_multicast()
         && address != IpAddr::V4(Ipv4Addr::BROADCAST)
+}
+
+// The telephone adapter calls this name for every call from the outside line.
+const INCOMING: &str = "home";
+
+/// Writes the settings of the gateway that offers its calls to the telephone server.
+pub fn call_settings(config: &Configuration<'_>) -> anyhow::Result<String> {
+    crate::asterisk::validate_credentials(config)?;
+    ensure!(
+        phones_reach(config.address, config.lab),
+        "the gateway needs an address that phones can reach"
+    );
+    let outside = ["+", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+        .map(|prefix| {
+            format!(
+                "\n[[routes]]\nfrom = [\"{HANDSET}\", \"{BROWSER}\"]\nprefix = \"{prefix}\"\ntrunk = \"fxo\"\napplication = \"homephone\"\n"
+            )
+        })
+        .concat();
+    Ok(format!(
+        r#"sip = "{listener}"
+http = "127.0.0.1:8088"
+audio_ports = {{ first = 10000, last = 10099 }}
+
+[management]
+username = "{RECORDINGS_ACCOUNT}"
+password = "{server}"
+read_only = false
+
+[applications.homephone]
+password = "{server}"
+destinations = ["{EVERY_PHONE}", "{HANDSET}"]
+media = true
+
+[extensions.{HANDSET}]
+username = "handset"
+password = "{gateway}"
+timeout = {RING_SECONDS}
+
+[extensions.{BROWSER}]
+username = "browser"
+password = "{browser}"
+webrtc = true
+timeout = {RING_SECONDS}
+
+[groups.{EVERY_PHONE}]
+members = ["{HANDSET}", "{BROWSER}"]
+timeout = {RING_SECONDS}
+
+[trunks.fxo]
+username = "fxo"
+password = "{gateway}"
+
+[[routes]]
+from = ["fxo"]
+number = "{INCOMING}"
+application = "homephone"
+destination = "{HANDSET}"
+{outside}"#,
+        listener = SocketAddr::new(config.address, SIP_PORT),
+        server = config.ari_password,
+        browser = config.browser_password,
+        gateway = config.gateway_password,
+    ))
 }
 
 pub fn render(config: &Configuration<'_>) -> anyhow::Result<BTreeMap<String, String>> {
@@ -72,6 +137,21 @@ pub fn render(config: &Configuration<'_>) -> anyhow::Result<BTreeMap<String, Str
     ]))
 }
 
+/// Rejects a phone listener in the call settings whose address phones can't use.
+pub fn check_call_listener(settings: &str, lab: bool) -> anyhow::Result<()> {
+    let settings: toml::Value = toml::from_str(settings)?;
+    let sip = settings
+        .get("sip")
+        .and_then(toml::Value::as_str)
+        .unwrap_or_default();
+    ensure!(
+        sip.parse::<SocketAddr>()
+            .is_ok_and(|listener| phones_reach(listener.ip(), lab)),
+        "phones can't use sip=\"{sip}\" in config/gateway/rusterisk.toml; name the gateway's own address"
+    );
+    Ok(())
+}
+
 /// Rejects an installed phone listener whose address phones can't use.
 pub fn check_phone_listener(sip: &str, lab: bool) -> anyhow::Result<()> {
     let mut sections: Vec<BTreeMap<&str, &str>> = Vec::new();
@@ -110,8 +190,12 @@ pub fn check_phone_listener(sip: &str, lab: bool) -> anyhow::Result<()> {
 }
 
 pub fn write(directory: &Path, files: &BTreeMap<String, String>) -> anyhow::Result<()> {
-    let target = directory.join("rusterisk");
-    let staging = directory.join(format!(".rusterisk-{}.partial", uuid::Uuid::new_v4()));
+    write_as(directory, "rusterisk", files)
+}
+
+fn write_as(directory: &Path, name: &str, files: &BTreeMap<String, String>) -> anyhow::Result<()> {
+    let target = directory.join(name);
+    let staging = directory.join(format!(".{name}-{}.partial", uuid::Uuid::new_v4()));
     private_directory(&staging)?;
     let result = (|| {
         for (name, body) in files {
@@ -132,6 +216,78 @@ pub fn is_lab(installation: &toml::Value) -> anyhow::Result<bool> {
         Some("production") => Ok(false),
         _ => anyhow::bail!("unknown telephone installation mode"),
     }
+}
+
+/// Writes the settings of the call API once, from the previous settings of an installation.
+pub fn prepare_calls(installation: &Path) -> anyhow::Result<()> {
+    let directory = installation.join("config");
+    if directory.join("gateway").try_exists()? {
+        let settings = fs::symlink_metadata(directory.join("gateway/rusterisk.toml"));
+        ensure!(
+            settings.is_ok_and(|settings| settings.is_file()),
+            "config/gateway/rusterisk.toml must be a regular file"
+        );
+        return Ok(());
+    }
+    prepare_existing(installation)?;
+    let sip = fs::read_to_string(directory.join("rusterisk/pjsip.conf"))?;
+    let secrets = fs::read_to_string(directory.join("secrets.env"))?;
+    let input = installed(&directory, &sip, &secrets)?;
+    // Nobody maintains the settings of a lab, and earlier releases simulated a caller there.
+    if input.lab {
+        return write_calls(&directory, &input);
+    }
+    // Every call setting names the listener by itself, and earlier releases wrote other listeners.
+    let comparable = |body: &str| {
+        let bind = |line: &&str| !line.starts_with("bind=");
+        body.lines()
+            .filter(bind)
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    for (name, expected) in render(&input)? {
+        let installed = fs::read_to_string(directory.join("rusterisk").join(&name))?;
+        ensure!(
+            comparable(&installed) == comparable(&expected),
+            "a custom config/rusterisk/{name} needs explicit settings in config/gateway/rusterisk.toml"
+        );
+    }
+    write_calls(&directory, &input)
+}
+
+/// Writes the settings of the call API into the configuration of an installation.
+pub fn write_calls(directory: &Path, config: &Configuration<'_>) -> anyhow::Result<()> {
+    let files = BTreeMap::from([("rusterisk.toml".into(), call_settings(config)?)]);
+    write_as(directory, "gateway", &files)
+}
+
+/// Reads the address, the credentials, and the mode that an installation keeps across gateways.
+fn installed<'a>(
+    directory: &Path,
+    sip: &str,
+    secrets: &'a str,
+) -> anyhow::Result<Configuration<'a>> {
+    let boot: toml::Value = toml::from_str(&fs::read_to_string(directory.join("homephone.toml"))?)?;
+    let credential = |key: &str| -> anyhow::Result<&'a str> {
+        let mut values = secrets
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .filter_map(|(name, value)| (name == key).then_some(value));
+        let value = values.next().context("missing telephone credential")?;
+        ensure!(values.next().is_none(), "duplicate telephone credential");
+        Ok(value)
+    };
+    Ok(Configuration {
+        address: sip
+            .lines()
+            .find_map(|line| line.strip_prefix("external_media_address="))
+            .context("missing advertised gateway address")?
+            .parse()?,
+        lab: is_lab(&boot)?,
+        ari_password: credential("HOMEPHONE_ARI_PASSWORD")?,
+        browser_password: credential("HOMEPHONE_SIP_PASSWORD")?,
+        gateway_password: credential("HOMEPHONE_GATEWAY_PASSWORD")?,
+    })
 }
 
 pub fn prepare_existing(directory: &Path) -> anyhow::Result<()> {
@@ -160,31 +316,9 @@ pub fn prepare_existing(directory: &Path) -> anyhow::Result<()> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
     }
-    let boot: toml::Value = toml::from_str(&fs::read_to_string(directory.join("homephone.toml"))?)?;
-    let lab = is_lab(&boot)?;
     let secrets = fs::read_to_string(directory.join("secrets.env"))?;
-    let credential = |key: &str| -> anyhow::Result<&str> {
-        let mut values = secrets
-            .lines()
-            .filter_map(|line| line.split_once('='))
-            .filter_map(|(name, value)| (name == key).then_some(value));
-        let value = values.next().context("missing telephone credential")?;
-        ensure!(values.next().is_none(), "duplicate telephone credential");
-        Ok(value)
-    };
     let sip = fs::read_to_string(directory.join("pjsip.conf"))?;
-    let address: IpAddr = sip
-        .lines()
-        .find_map(|line| line.strip_prefix("external_media_address="))
-        .context("missing advertised gateway address")?
-        .parse()?;
-    let input = Configuration {
-        address,
-        lab,
-        ari_password: credential("HOMEPHONE_ARI_PASSWORD")?,
-        browser_password: credential("HOMEPHONE_SIP_PASSWORD")?,
-        gateway_password: credential("HOMEPHONE_GATEWAY_PASSWORD")?,
-    };
+    let input = installed(&directory, &sip, &secrets)?;
     let mut files = render(&input)?;
     let previous = crate::asterisk::render(&input)?;
     for (name, expected) in previous {

@@ -2,9 +2,9 @@ use anyhow::Context;
 use clap::{Parser, Subcommand};
 use phone_server::{
     app::{ApiDoc, router},
+    call_control::{Control, Start},
+    call_gateway::CallGateway,
     config::Config,
-    controller::Control,
-    gateway::Ari,
     secrets::Secrets,
     store::Store,
 };
@@ -154,20 +154,18 @@ async fn main() -> anyhow::Result<()> {
             code = "startup_cleanup_failed"
         );
     }
-    let ari = Ari::new(config.ari.clone(), secrets.ari_password.clone())?;
-    let control = Control::start_quiesced(
-        config.clone(),
-        ari.clone(),
-        store.clone(),
-        secrets.openai_key.clone(),
-        std::env::var("HOMEPHONE_START_QUIESCED").as_deref() == Ok("1")
+    let gateway = CallGateway::new(&config.gateway, &secrets.gateway_password)?;
+    let start = Start {
+        maintenance: std::env::var("HOMEPHONE_START_QUIESCED").as_deref() == Ok("1")
             || std::env::var_os("HOMEPHONE_QUIESCE_FILE")
                 .is_some_and(|path| std::path::Path::new(&path).exists()),
-    );
+        transcripts: config.ai.transcribes(secrets.openai_key.is_some()),
+    };
+    let control = Control::start_with(config.clone(), gateway.clone(), store.clone(), start);
     let stop = tokio_util::sync::CancellationToken::new();
     let processor = phone_server::postcall::Processor::new(
         config.clone(),
-        ari.clone(),
+        gateway.clone(),
         store.clone(),
         secrets.openai_key.clone(),
     )?
@@ -180,7 +178,7 @@ async fn main() -> anyhow::Result<()> {
         phone_server::notifications::Notifier::new(notification_config, store, secrets.clone())?;
     let processing = tokio::spawn(processor.run(stop.clone()));
     let notifying = tokio::spawn(notifier.run(stop.clone()));
-    let app = router(config.clone(), control.clone(), ari, secrets);
+    let app = router(config.clone(), control.clone(), gateway, secrets);
     tracing::info!(operation="startup", mode=?config.mode, "HTTP service started");
     axum::serve(
         listener,

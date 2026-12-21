@@ -45,7 +45,7 @@ async fn failed_webhooks_retry_with_the_same_event_id_and_an_authenticated_body(
     let mut config = Config::default();
     config.notifications.webhook_url = Some(format!("http://{address}/hook"));
     let secrets = Secrets {
-        ari_password: "unused".into(),
+        gateway_password: "unused".into(),
         sip_password: "unused".into(),
         api_token: None,
         openai_key: None,

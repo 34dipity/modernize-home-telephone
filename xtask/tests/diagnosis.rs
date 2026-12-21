@@ -1,7 +1,7 @@
 use anyhow::{Context, anyhow};
 use xtask::{
     diagnosis::verdict,
-    manager::{Image, RUSTERISK_RELEASE_SCHEMA, Release, doctor},
+    manager::{CALL_RELEASE_SCHEMA, Image, RUSTERISK_RELEASE_SCHEMA, Release, doctor},
 };
 
 const PARTS: [&str; 4] = ["images", "service", "containers", "phone listener"];
@@ -26,10 +26,19 @@ fn diagnostics_fail_and_name_each_unusable_part() {
 }
 
 fn diagnose(mode: Option<&str>, schema: u32, bind: Option<&str>) -> String {
+    let listener = bind
+        .map(|bind| format!("[udp]\ntype=transport\nprotocol=udp\nbind={bind}\n"))
+        .map(|listener| ("rusterisk/pjsip.conf", listener));
+    diagnose_with(mode, schema, listener)
+}
+
+fn diagnose_with(mode: Option<&str>, schema: u32, listener: Option<(&str, String)>) -> String {
     let root = tempfile::tempdir().unwrap();
     let directory = root.path().canonicalize().unwrap().join("installation");
     let config = directory.join("config");
-    std::fs::create_dir_all(config.join("rusterisk")).unwrap();
+    for gateway in ["rusterisk", "gateway"] {
+        std::fs::create_dir_all(config.join(gateway)).unwrap();
+    }
     std::fs::write(
         config.join("homephone.toml"),
         format!(
@@ -63,12 +72,8 @@ fn diagnose(mode: Option<&str>, schema: u32, bind: Option<&str>) -> String {
         serde_json::to_vec(&release).unwrap(),
     )
     .unwrap();
-    if let Some(bind) = bind {
-        std::fs::write(
-            config.join("rusterisk/pjsip.conf"),
-            format!("[udp]\ntype=transport\nprotocol=udp\nbind={bind}\n"),
-        )
-        .unwrap();
+    if let Some((name, listener)) = listener {
+        std::fs::write(config.join(name), listener).unwrap();
     }
     doctor(&directory).unwrap_err().to_string()
 }
@@ -107,6 +112,28 @@ fn only_a_lab_accepts_a_listener_on_its_own_computer() {
     // The app uses lab mode when the installation names none.
     let error = diagnose(None, RUSTERISK_RELEASE_SCHEMA, local);
     assert!(!error.contains("phone listener"), "{error}");
+}
+
+#[test]
+fn the_doctor_command_reads_the_listener_of_the_call_gateway() {
+    let diagnose = |mode, sip: &str| {
+        let settings = format!("sip = \"{sip}\"\nhttp = \"127.0.0.1:8088\"\n");
+        let listener = Some(("gateway/rusterisk.toml", settings));
+        diagnose_with(Some(mode), CALL_RELEASE_SCHEMA, listener)
+    };
+    for sip in ["0.0.0.0:5060", "127.0.0.1:5060", "gateway", ""] {
+        let error = diagnose("production", sip);
+        let expected = format!(
+            "phone listener: phones can't use sip=\"{sip}\" in config/gateway/rusterisk.toml"
+        );
+        assert!(error.contains(&expected), "{error}");
+    }
+    for (mode, sip) in [("production", "192.0.2.10:5060"), ("lab", "127.0.0.1:5060")] {
+        let error = diagnose(mode, sip);
+        assert!(!error.contains("phone listener"), "{error}");
+    }
+    let error = diagnose_with(Some("production"), CALL_RELEASE_SCHEMA, None);
+    assert!(error.contains("phone listener: read"), "{error}");
 }
 
 #[test]

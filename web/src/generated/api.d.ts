@@ -61,7 +61,7 @@ export interface paths {
 		};
 		get: operations["calls"];
 		put?: never;
-		post: operations["originate"];
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -221,15 +221,7 @@ export interface components {
 		Command:
 			| {
 					/** @enum {string} */
-					action: "answer";
-			  }
-			| {
-					/** @enum {string} */
 					action: "hangup";
-			  }
-			| {
-					/** @enum {string} */
-					action: "takeover";
 			  }
 			| {
 					/** @enum {string} */
@@ -258,9 +250,8 @@ export interface components {
 		};
 		Maintenance: {
 			enabled: boolean;
-		};
-		Originate: {
-			number: string;
+			/** @description Ends each new call, because the gateway stops soon. */
+			refuse_calls?: boolean;
 		};
 		/** @enum {string} */
 		Phase:
@@ -398,6 +389,14 @@ export interface operations {
 					"application/json": components["schemas"]["ErrorBody"];
 				};
 			};
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorBody"];
+				};
+			};
 		};
 	};
 	candidate_ready: {
@@ -471,45 +470,6 @@ export interface operations {
 			};
 		};
 	};
-	originate: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				"application/json": components["schemas"]["Originate"];
-			};
-		};
-		responses: {
-			201: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					"application/json": components["schemas"]["Call"];
-				};
-			};
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					"application/json": components["schemas"]["ErrorBody"];
-				};
-			};
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					"application/json": components["schemas"]["ErrorBody"];
-				};
-			};
-		};
-	};
 	call: {
 		parameters: {
 			query?: never;
@@ -557,6 +517,14 @@ export interface operations {
 				content?: never;
 			};
 			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorBody"];
+				};
+			};
+			503: {
 				headers: {
 					[name: string]: unknown;
 				};

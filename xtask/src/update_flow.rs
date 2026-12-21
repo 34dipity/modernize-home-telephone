@@ -1,6 +1,10 @@
 pub trait Port {
     fn quiesce(&mut self) -> anyhow::Result<()>;
     fn backup(&mut self) -> anyhow::Result<()>;
+    /// Fails while a person is on a call, and refuses each later call.
+    fn quiet(&mut self) -> anyhow::Result<()>;
+    /// Lets `boot` return to the backup, which stops the gateway without another check of the line.
+    fn arm(&mut self) -> anyhow::Result<()>;
     fn stop(&mut self) -> anyhow::Result<()>;
     fn candidate(&mut self) -> anyhow::Result<()>;
     fn health(&mut self) -> anyhow::Result<()>;
@@ -31,6 +35,17 @@ pub fn replace(port: &mut impl Port) -> anyhow::Result<phone_core::update::Phase
         .map_err(|error| anyhow::anyhow!("{error:?}"))?;
     if let Err(error) = port.backup() {
         return with_recovery(Err(error.context("backup failed")), port.resume());
+    }
+    // The phones keep ringing in maintenance, so a person can talk by now.
+    if let Err(error) = port.quiet() {
+        let error = error.context("the telephone refused to stop after the backup");
+        return with_recovery(Err(error), port.resume());
+    }
+    if let Err(error) = port.arm() {
+        return with_recovery(
+            Err(error.context("the recovery journal failed")),
+            port.resume(),
+        );
     }
     let switched = (|| -> anyhow::Result<()> {
         port.stop()?;

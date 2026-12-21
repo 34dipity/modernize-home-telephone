@@ -116,9 +116,9 @@ The checker discovers Rust tests in fault files, checks named contract records t
 Adding a test alone can't close a cataloged fault without explaining the coverage gap and the prevention mechanism.
 The catalog's completeness check applies to its declared Rust test inventory.
 
-Admission tests reject a SQLite insert before a call row exists and observe cleanup of the original external channel.
-Readiness tests keep REST responsive while the event stream or reconciliation fails.
-[Asterisk's `applications` resource](https://docs.asterisk.org/Latest_API/API_Documentation/Asterisk_REST_Interface/Applications_REST_API/) supplies the ownership boundary used during reconciliation.
+Admission tests make the call history refuse a new row and observe that the gateway keeps the call and rings the handset.
+Readiness tests keep the gateway's requests responsive while its event stream fails.
+The [snapshot of the call API](https://github.com/P4suta/Rusterisk/blob/main/docs/call-api.md) lists the calls after a reconnection, and the server continues the call that its history already has.
 
 Provider-response tests inject authentication, rate-limit, server, schema, fixed-length overflow, and streamed overflow faults.
 A causal barrier stalls one transcription request while another call's recording must become durable through the independent capture worker.
@@ -267,21 +267,20 @@ Manufacturer originals never enter the maintained source inventory or secret sca
 The generated OpenAPI document and TypeScript declarations must match the server schema, and runtime schemas remain tied to those declarations.
 These checks reduce identified dependency, schema, and secret risks without claiming a complete security audit.
 
-The recording queue holds one second of audio at 50 frames per second while the storage worker catches up.
-The recording test pauses the storage consumer and verifies that the final wave file contains every accepted frame in order.
 The browser answers an incoming call after a second tab registers and the first tab disconnects.
-The browser gate also runs seven real SIP authentication cases with an isolated Rusterisk instance.
+The browser gate also runs real Session Initiation Protocol (SIP) calls with an isolated Rusterisk instance.
 The fixture verifies the installed gateway fingerprint and starts the inspected image by its immutable identifier.
 The campaign requires the removal of every fixture container before recording a successful result.
 A private container network gives the gateway and both telephones separate addresses, so the fixture keeps every rendered listener, port, and endpoint.
-The seven cases replace only the two dialplan lines that need the telephone server with a bounded wait.
+The fixture starts the gateway with the rendered settings and dials the numbers of its shipped routes.
 Each caller sends its `ACK` and `BYE` to the Contact that the gateway returned.
-SIPp exercises both gateway registrations, authenticated calls with a telephone number in `From`, wrong credentials, an unknown identity, and a request without authentication.
-Independent Asterisk REST Interface (ARI) observations require the exact endpoint, context, and original caller number.
-A further call keeps every rendered setting, rings the handset through the fallback dialplan, and stays connected for 35 seconds.
+SIPp exercises both registrations, wrong credentials, an unknown identity, and a request without authentication.
+Each answering phone compares the received invitation with the original caller number or the dialed number.
+The telephone line rings the handset without the telephone server, and the call stays connected for 35 seconds.
 The gateway ends an answered call after 32 seconds without an `ACK`, so the longer call detects an unreachable Contact.
-Native counterexamples reject misleading channel names, changed numbers, wrong contexts, unanswered handsets, and incomplete SIP counters.
-The [Rusterisk authentication contract](https://github.com/P4suta/Rusterisk/blob/v0.1.0/docs/inbound-sip-authentication.md) distinguishes the digest identity from the displayed caller number.
+A last case removes the gateway from its network while the handset rings, and the next call must connect without a restart.
+Native counterexamples reject other phones, unanswered handsets, separate conversations, and incomplete SIP counters.
+The [Rusterisk authentication contract](https://github.com/P4suta/Rusterisk/blob/main/docs/inbound-sip-authentication.md) distinguishes the digest identity from the displayed caller number.
 The fixture establishes the software contract without assuming the HT813's unobserved caller identity headers.
 
 ## Exercise deployment and preserve limits
@@ -348,18 +347,32 @@ Actual firmware compatibility and analog operation require separate observations
 
 ## Follow ownership across failures
 
-An external channel can exist before the database accepts its call row.
-The admission regression injects rejection at that exact commit boundary instead of failing a later operation with a valid row already present.
-The controller records the resource before publishing the incoming call and retains a cleanup route that doesn't depend on retrieving the rejected row.
-An initial admission failure closes the original channel and disables readiness until reconciliation succeeds.
-An offered call also has a five-second deadline, preventing a call with unfinished admission from owning the line indefinitely.
-The deadline proof covers every phase and integer boundary.
-The adapter test supplies the database failure and observes the channel deletion.
+The gateway can carry a call before the history accepts its row.
+The admission test makes the history refuse that exact row and observes that the gateway keeps the call.
+The gateway then rings the handset after its own deadline.
+A blocked number ends without a row, because the gateway would ring the handset for it as well.
+The next call also rings the handset without a row while the history refuses the end of the previous call.
+The console can't control that call, and the server doesn't record it.
+A call holds the line without a row, so a second call ends until the first one is over.
+The server counts each call of the gateway, with or without a row, and refuses maintenance until the last one ends.
+
+An idle line at the last check can carry a call before the gateway stops.
+The server therefore refuses new calls in the same step as the check, and it stays until the gateway stopped.
+The stop test requires this order, and the admin test requires the end of a call that starts after the check.
+A lost event stream hides new calls, so the server refuses this last step until it knows the calls again.
+The update flow arms its recovery only after this step, because `boot` stops the gateway without another check.
+A server that restarts or loses the stream after this step can't refuse a call, so a call that starts before the gateway stops can still end early.
+
+A saved call can wait for its destination after the server restarts or connects again.
+The server now continues the call with the same identity, where the busy rule of a second call ended it.
+Each ringing has one limit, even when the history refuses its row or the gateway started it alone.
+Without a row, the limit starts when the server first learns of the ringing and ends with the answer.
 
 Logical call completion and physical resource release have different lifetimes.
 A failed gateway hangup can leave an external channel present after the history row says that the call ended.
 The quarantine contract retains ownership during that interval, refuses another owner, and protects the recording from deletion or retention work.
 Cleanup retries then release the resource before a later call can own the line.
+A restarted server repeats the hangup of each call that the history ended and the gateway still has.
 Tests that checked only the final history phase would miss the remaining gateway resource.
 The regression checks ownership and attempted reassignment while deletion is still failing.
 
@@ -381,7 +394,8 @@ The independent retention theorem checks the decision for arbitrary numeric limi
 
 Administrative readiness needs a narrower meaning than an HTTP server accepting requests.
 The candidate gate checks an initialized event consumer and completed gateway reconciliation, including a candidate intentionally paused for an update.
-A responsive endpoint of the Asterisk REST Interface (ARI) must fail readiness when its event WebSocket is missing.
+A gateway that answers requests must fail readiness when its event stream is missing.
+The end of the stream ends the readiness and pauses the recording jobs, even while the server waits for another answer.
 Recording workers start paused and remain paused until reconciliation establishes the resource inventory.
 A candidate must complete reconciliation before it captures or deletes recordings.
 Fault fixtures preserve the responsive REST endpoint while independently breaking each missing prerequisite.
@@ -443,10 +457,9 @@ Presentation regressions preserve submission exit codes and reject active termin
 A hash-based message authentication code and operating-system file permissions remain cryptographic and kernel assumptions rather than Kani-proved implementations.
 CLI readback doesn't establish runtime activation or physical telephone acceptance.
 
-Gateway admission validates the ARI channel ID and canonical creation instant before consuming its generation.
-Native controller and SQLite tests cover terminal replay, history deletion, restart, atomic rollback, migration, and valid later generations.
-Consumed fingerprints contain no caller or recording data and remain independent of history retention.
+The gateway names each call with a unique identifier, which also names the call in the history.
+Native tests cover repeated events, history deletion, restart, and calls that the gateway adopts.
 Kani checks pure line transitions.
 Physical disconnect signaling requires hardware observations.
 Schema 2 requires a database snapshot when rolling back to an earlier server.
-The [admission decision](adr/consume-gateway-ingress-identities-before-publishing-calls.md) records the boundary.
+The [call decision](adr/follow-calls-through-the-gateway-call-api.md) records the boundary.

@@ -97,10 +97,8 @@ export async function completed(
 		.toBe(true);
 }
 
-export async function recordedCall(
-	page: Page,
-	request: APIRequestContext,
-): Promise<string> {
+/** Registers the browser, because the gateway ends a call that no phone can receive. */
+export async function answerable(page: Page): Promise<void> {
 	await page.goto("/");
 	await page
 		.getByRole("button", { name: "ブラウザー通話を有効にする", exact: true })
@@ -108,6 +106,13 @@ export async function recordedCall(
 	await expect(
 		page.getByText("ブラウザーで応答できます。", { exact: true }),
 	).toBeVisible();
+}
+
+export async function recordedCall(
+	page: Page,
+	request: APIRequestContext,
+): Promise<string> {
+	await answerable(page);
 	const id = await incoming(request);
 	await page.getByRole("button", { name: "応答する", exact: true }).click();
 	await expect(page.locator(".active-call")).toContainText("通話中");

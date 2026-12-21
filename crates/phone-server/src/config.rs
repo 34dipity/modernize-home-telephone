@@ -8,7 +8,9 @@ const MAX_TIMER_SECONDS: u32 = 3600;
 const DEFAULT_LISTEN_ADDRESS: &str = "127.0.0.1:8787";
 const DEFAULT_PUBLIC_ORIGIN: &str = "http://localhost:8787";
 const DEFAULT_ARI_URL: &str = "http://127.0.0.1:8088/ari/";
+const DEFAULT_GATEWAY_URL: &str = "http://127.0.0.1:8088/";
 
+use phone_core::home::RING_SECONDS;
 use serde::{Deserialize, Serialize};
 use std::{net::SocketAddr, path::PathBuf};
 
@@ -31,7 +33,9 @@ pub struct Config {
     #[serde(rename = "allowed_users", skip_serializing)]
     pub legacy_allowed_users: Vec<String>,
     pub api_token_env: String,
-    pub ari: Ari,
+    #[serde(rename = "ari", skip_serializing)]
+    pub old_gateway: OldGateway,
+    pub gateway: Gateway,
     pub ai: Ai,
     pub sip: Sip,
     pub storage: Storage,
@@ -40,13 +44,21 @@ pub struct Config {
     pub notifications: Notifications,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+/// The settings of the gateway before the call API, which an installation can still contain.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct Ari {
+pub struct OldGateway {
     pub url: String,
     pub username: String,
     pub password_env: String,
     pub application: String,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Gateway {
+    pub url: String,
+    pub username: String,
+    pub password_env: String,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -65,10 +77,12 @@ pub struct Sip {
     pub domain: String,
     pub username: String,
     pub password_env: String,
-    #[serde(deserialize_with = "browser_endpoint")]
-    pub browser_endpoint: String,
-    pub handset_endpoint: String,
-    pub carrier_endpoint: String,
+    #[serde(rename = "browser_endpoint", skip_serializing)]
+    pub old_browser_endpoint: Option<String>,
+    #[serde(rename = "handset_endpoint", skip_serializing)]
+    pub old_handset_endpoint: Option<String>,
+    #[serde(rename = "carrier_endpoint", skip_serializing)]
+    pub old_carrier_endpoint: Option<String>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -89,6 +103,24 @@ pub struct CallRecording {
 
 fn maximum_recording_seconds() -> u32 {
     7200
+}
+
+impl Ai {
+    /// Reports whether this installation adds a transcript to each recorded call.
+    pub fn transcribes(&self, key: bool) -> bool {
+        cfg!(feature = "plugin-ai")
+            && (self.provider == "mock" || (self.provider == "openai" && key))
+    }
+}
+
+impl Config {
+    /// The longest recording of one call.
+    pub fn recording_limit(&self) -> std::time::Duration {
+        let recording = self.recording.as_ref();
+        let seconds =
+            recording.map_or_else(maximum_recording_seconds, |recording| recording.max_seconds);
+        std::time::Duration::from_secs(seconds.into())
+    }
 }
 
 impl CallRecording {
@@ -153,7 +185,8 @@ impl Default for Config {
             public_origin: DEFAULT_PUBLIC_ORIGIN.into(),
             legacy_allowed_users: vec![],
             api_token_env: "HOMEPHONE_API_TOKEN".into(),
-            ari: Ari::default(),
+            old_gateway: OldGateway::default(),
+            gateway: Gateway::default(),
             ai: Ai::default(),
             sip: Sip::default(),
             storage: Storage::default(),
@@ -163,13 +196,22 @@ impl Default for Config {
         }
     }
 }
-impl Default for Ari {
+impl Default for OldGateway {
     fn default() -> Self {
         Self {
             url: DEFAULT_ARI_URL.into(),
             username: "homephone".into(),
             password_env: "HOMEPHONE_ARI_PASSWORD".into(),
             application: "homephone".into(),
+        }
+    }
+}
+impl Default for Gateway {
+    fn default() -> Self {
+        Self {
+            url: DEFAULT_GATEWAY_URL.into(),
+            username: "homephone".into(),
+            password_env: "HOMEPHONE_ARI_PASSWORD".into(),
         }
     }
 }
@@ -196,19 +238,11 @@ impl Default for Sip {
             domain: "homephone.invalid".into(),
             username: "browser".into(),
             password_env: "HOMEPHONE_SIP_PASSWORD".into(),
-            browser_endpoint: "PJSIP/browser".into(),
-            handset_endpoint: "PJSIP/handset".into(),
-            carrier_endpoint: "fxo".into(),
+            old_browser_endpoint: None,
+            old_handset_endpoint: None,
+            old_carrier_endpoint: None,
         }
     }
-}
-fn browser_endpoint<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-    let endpoint = String::deserialize(deserializer)?;
-    Ok(if endpoint == "Local/browser@home-endpoint" {
-        "PJSIP/browser".into()
-    } else {
-        endpoint
-    })
 }
 impl Default for Storage {
     fn default() -> Self {
@@ -240,6 +274,36 @@ impl Default for Notifications {
 }
 
 impl Config {
+    /// Accepts the values that every installation had, because other values lost their effect.
+    fn validate_old_gateway(&self) -> anyhow::Result<()> {
+        let kept = |value: &Option<String>, known: &[&str]| {
+            value.as_deref().is_none_or(|value| known.contains(&value))
+        };
+        let sip = &self.sip;
+        let browsers = ["PJSIP/browser", "Local/browser@home-endpoint"];
+        for (kept, setting) in [
+            (self.old_gateway == OldGateway::default(), "[ari]"),
+            (
+                kept(&sip.old_browser_endpoint, &browsers),
+                "sip.browser_endpoint",
+            ),
+            (
+                kept(&sip.old_handset_endpoint, &["PJSIP/handset"]),
+                "sip.handset_endpoint",
+            ),
+            (
+                kept(&sip.old_carrier_endpoint, &["fxo", "lab-carrier"]),
+                "sip.carrier_endpoint",
+            ),
+        ] {
+            anyhow::ensure!(
+                kept,
+                "the gateway no longer reads {setting}; remove it and set [gateway] instead"
+            );
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> anyhow::Result<()> {
         use anyhow::ensure;
         ensure!(
@@ -282,14 +346,15 @@ impl Config {
             self.notifications.ntfy.is_none() || cfg!(feature = "plugin-ntfy"),
             "ntfy plugin is not installed"
         );
-        let ari = url::Url::parse(&self.ari.url)?;
+        self.validate_old_gateway()?;
+        let gateway = url::Url::parse(&self.gateway.url)?;
         ensure!(
-            matches!(ari.scheme(), "http" | "https")
-                && ari.host_str().is_some()
-                && ari.username().is_empty()
-                && ari.password().is_none()
-                && ari.path().ends_with("/ari/"),
-            "invalid ARI URL"
+            matches!(gateway.scheme(), "http" | "https")
+                && gateway.host_str().is_some()
+                && gateway.username().is_empty()
+                && gateway.password().is_none()
+                && gateway.path() == "/",
+            "invalid gateway URL"
         );
         ensure!(
             self.storage.retention_days <= MAX_RETENTION_DAYS,
@@ -366,7 +431,7 @@ impl Config {
                 }
                 let reserved = [
                     &self.api_token_env,
-                    &self.ari.password_env,
+                    &self.gateway.password_env,
                     &self.sip.password_env,
                     &self.ai.key_env,
                     &self.notifications.webhook_secret_env,
@@ -400,9 +465,13 @@ impl Config {
                 "timer must be between 1 and 3600 seconds"
             );
         }
+        ensure!(
+            self.timers.ringing_seconds < RING_SECONDS,
+            "ringing_seconds must be less than {RING_SECONDS}"
+        );
         for name in [
             &self.api_token_env,
-            &self.ari.password_env,
+            &self.gateway.password_env,
             &self.ai.key_env,
             &self.sip.password_env,
             &self.notifications.webhook_secret_env,
@@ -419,12 +488,7 @@ impl Config {
                 "invalid secret environment variable name"
             );
         }
-        for value in [
-            &self.ari.username,
-            &self.ari.application,
-            &self.sip.username,
-            &self.sip.carrier_endpoint,
-        ] {
+        for value in [&self.gateway.username, &self.sip.username] {
             ensure!(
                 !value.is_empty()
                     && value

@@ -71,7 +71,7 @@ impl Notifier {
     }
     pub async fn run(self, stop: CancellationToken) {
         loop {
-            tokio::select! { _ = stop.cancelled() => return, result = self.pump(crate::controller::now()) => { if result.is_err() { tracing::warn!(operation="notifications",code="outbox_unavailable"); } } }
+            tokio::select! { _ = stop.cancelled() => return, result = self.pump(crate::model::now()) => { if result.is_err() { tracing::warn!(operation="notifications",code="outbox_unavailable"); } } }
             tokio::select! { _ = stop.cancelled() => return, _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => {} }
         }
     }

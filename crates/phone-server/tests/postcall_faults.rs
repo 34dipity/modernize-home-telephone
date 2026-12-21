@@ -5,10 +5,9 @@ use axum::{
 };
 use futures_util::StreamExt;
 use phone_server::{
+    call_gateway::CallGateway,
     config::Config,
-    controller::now,
-    gateway::Ari,
-    model::{Call, Phase, Recording},
+    model::{Call, Phase, Recording, now},
     postcall::Processor,
     store::Store,
 };
@@ -17,6 +16,9 @@ use std::sync::Arc;
 use tokio::sync::Notify;
 
 fn wav() -> Vec<u8> {
+    recording(&[100; 160])
+}
+fn recording(samples: &[i16]) -> Vec<u8> {
     let mut bytes = std::io::Cursor::new(vec![]);
     let mut writer = hound::WavWriter::new(
         &mut bytes,
@@ -28,8 +30,8 @@ fn wav() -> Vec<u8> {
         },
     )
     .unwrap();
-    for _ in 0..160 {
-        writer.write_sample(100_i16).unwrap();
+    for sample in samples {
+        writer.write_sample(*sample).unwrap();
     }
     writer.finalize().unwrap();
     bytes.into_inner()
@@ -63,6 +65,18 @@ async fn fixture_with_provider(
     tempfile::TempDir,
     tokio::task::JoinHandle<()>,
 ) {
+    fixture_with(app, |config| config.ai.provider = provider.into()).await
+}
+
+async fn fixture_with(
+    app: Router,
+    edit: impl FnOnce(&mut Config),
+) -> (
+    Processor,
+    Store,
+    tempfile::TempDir,
+    tokio::task::JoinHandle<()>,
+) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -74,12 +88,12 @@ async fn fixture_with_provider(
         data_dir: root.path().into(),
         ..Config::default()
     };
-    config.ai.provider = provider.into();
-    config.ari.url = format!("http://{address}/ari");
-    let ari = Ari::new(config.ari.clone(), "test-ari-secret".into()).unwrap();
+    config.gateway.url = format!("http://{address}/");
+    edit(&mut config);
+    let gateway = CallGateway::new(&config.gateway, "test-gateway-secret").unwrap();
     let processor = Processor::new_for_loopback(
         config,
-        ari,
+        gateway,
         store.clone(),
         Some("test-provider-key".into()),
         address,
@@ -164,7 +178,7 @@ async fn successful_recording_jobs_preserve_call_faults_and_clear_only_their_own
         ),
     ] {
         let app = Router::new().route(
-            "/ari/recordings/stored/{name}/file",
+            "/rusterisk/recordings/{name}/archive",
             get(|| async { wav() }),
         );
         let (processor, store, _root, server) = fixture(app, false).await;
@@ -185,7 +199,7 @@ async fn capture_revalidates_crash_leftovers_before_committing_or_removing_the_s
     let response = expected.clone();
     let (processor, store, root, server) = fixture(
         Router::new().route(
-            "/ari/recordings/stored/{name}/file",
+            "/rusterisk/recordings/{name}/archive",
             get(move || {
                 let bytes = response.clone();
                 async move { bytes }
@@ -239,7 +253,7 @@ async fn malformed_and_oversized_cloud_responses_preserve_the_recording_and_refu
     ] {
         let bytes = wav();
         let app=Router::new()
-            .route("/ari/recordings/stored/{name}/file",get(move ||{let bytes=bytes.clone();async move{bytes}}))
+            .route("/rusterisk/recordings/{name}/archive",get(move ||{let bytes=bytes.clone();async move{bytes}}))
             .route("/v1/audio/transcriptions",post(move ||{let payload=payload.clone();async move{
                 let body=if chunked {axum::body::Body::from_stream(futures_util::stream::iter(payload.into_bytes().chunks(8192).map(|bytes| Ok::<_,std::io::Error>(bytes.to_vec())).collect::<Vec<_>>()))}else{axum::body::Body::from(payload)};
                 axum::http::Response::builder().status(status).header("content-type","application/json").body(body).unwrap()
@@ -268,7 +282,7 @@ async fn interrupted_downloads_remove_partial_files_and_can_be_retried() {
     let stall = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let injected = stall.clone();
     let app = Router::new().route(
-        "/ari/recordings/stored/{name}/file",
+        "/rusterisk/recordings/{name}/archive",
         get(move || {
             let stall = injected.clone();
             async move {
@@ -325,8 +339,7 @@ async fn stalled_cloud_inference_cannot_block_recording_capture_or_quota_enforce
     let barrier = released.clone();
     let bytes = wav();
     let app=Router::new()
-        .route("/ari/recordings/stored/{name}/file",get(move ||{let bytes=bytes.clone();async move{bytes}}))
-        .route("/ari/recordings/stored/{name}",axum::routing::delete(||async{StatusCode::NO_CONTENT}))
+        .route("/rusterisk/recordings/{name}/archive",get(move ||{let bytes=bytes.clone();async move{bytes}}))
         .route("/v1/audio/transcriptions",post(move || {let signal=signal.clone();let barrier=barrier.clone();async move{signal.notify_one();barrier.notified().await;Json(serde_json::json!({"text":"試験の用件です。"}))}}))
         .route("/v1/responses",post(||async{Json(serde_json::json!({"output":[{"content":[{"type":"output_text","text":"{\"summary\":\"試験通話です。\"}"}]}]}))}));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -344,11 +357,11 @@ async fn stalled_cloud_inference_cannot_block_recording_capture_or_quota_enforce
         ..Config::default()
     };
     config.ai.provider = "openai".into();
-    config.ari.url = format!("http://{address}/ari");
-    let ari = Ari::new(config.ari.clone(), "test-ari-secret".into()).unwrap();
+    config.gateway.url = format!("http://{address}/");
+    let gateway = CallGateway::new(&config.gateway, "test-gateway-secret").unwrap();
     let processor = Processor::new_for_loopback(
         config,
-        ari,
+        gateway,
         store.clone(),
         Some("test-provider-key".into()),
         address,
@@ -381,5 +394,70 @@ async fn stalled_cloud_inference_cannot_block_recording_capture_or_quota_enforce
     assert!(
         captured.is_ok(),
         "cloud latency blocked local recording capture"
+    );
+}
+
+#[tokio::test]
+async fn a_recording_past_its_limit_keeps_the_allowed_beginning() {
+    const LIMIT: usize = 8000;
+    let samples: Vec<i16> = (0..LIMIT * 2).map(|sample| sample as i16).collect();
+    let long = recording(&samples);
+    let app = Router::new().route(
+        "/rusterisk/recordings/{name}/archive",
+        get(|| async { long }),
+    );
+    let one_second = |config: &mut Config| {
+        config.recording = Some(phone_server::config::CallRecording {
+            enabled: true,
+            max_seconds: 1,
+            gateway_spool_dir: config.data_dir.join("spool"),
+            nas: None,
+        });
+    };
+    let (processor, store, root, server) = fixture_with(app, one_second).await;
+    let call = finished();
+    store.save(&call, "ended", now()).await.unwrap();
+    let captured = processor.capture(call.id).await;
+    server.abort();
+    captured.unwrap();
+    let path = root.path().join(format!("recordings/{}.wav", call.id));
+    let expected = recording(&samples[..LIMIT]);
+    assert!(
+        tokio::fs::read(path).await.unwrap() == expected,
+        "other audio"
+    );
+    assert_eq!(
+        store.get(call.id).await.unwrap().unwrap().recording,
+        Recording::Available {
+            bytes: expected.len() as u64
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_captured_recording_leaves_the_gateway() {
+    const GENERATION: &str = r#""0123456789abcdef0123456789abcdef""#;
+    let released = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let observed = released.clone();
+    let release = move |headers: axum::http::HeaderMap| async move {
+        let matches = headers.get("if-match").is_some_and(|tag| tag == GENERATION);
+        observed.store(matches, std::sync::atomic::Ordering::SeqCst);
+        StatusCode::NO_CONTENT
+    };
+    let archive = get(|| async { ([("etag", GENERATION)], wav()) }).delete(release);
+    let router = Router::new().route("/rusterisk/recordings/{name}/archive", archive);
+    let (processor, store, _root, server) = fixture(router, false).await;
+    let call = finished();
+    store.save(&call, "ended", now()).await.unwrap();
+    processor.capture(call.id).await.unwrap();
+    processor.cleanup_recordings().await.unwrap();
+    server.abort();
+    assert!(released.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(
+        store
+            .recording_cleanup(u64::MAX >> 1)
+            .await
+            .unwrap()
+            .is_empty()
     );
 }
