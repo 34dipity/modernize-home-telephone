@@ -357,6 +357,17 @@ impl CoreUses {
     }
 }
 impl<'ast> Visit<'ast> for CoreUses {
+    fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
+        let test = |attribute: &syn::Attribute| {
+            attribute.path().is_ident("cfg")
+                && attribute
+                    .parse_args::<syn::Ident>()
+                    .is_ok_and(|flag| flag == "test")
+        };
+        if !item.attrs.iter().any(test) {
+            syn::visit::visit_item_mod(self, item);
+        }
+    }
     fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
         self.import("", &item.tree);
     }
