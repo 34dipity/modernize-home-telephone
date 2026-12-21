@@ -8,7 +8,6 @@ pub mod directory;
 pub mod home;
 pub mod notification;
 pub mod plugins;
-pub mod timers;
 pub mod update;
 
 pub const MAX_DIAL_NUMBER_BYTES: usize = 32;

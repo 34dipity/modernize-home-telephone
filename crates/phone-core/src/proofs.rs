@@ -134,34 +134,6 @@ fn streamed_byte_limits_refuse_overflow_and_preserve_the_exact_bound() {
     kani::cover!(current == usize::MAX && incoming > 0 && result.is_none());
 }
 
-#[kani::proof]
-fn deadlines_preserve_states_and_exact_integer_boundaries() {
-    use crate::timers::{Timeout, expired};
-    let phase = arbitrary_phase();
-    let elapsed: u64 = kani::any();
-    let screen: u32 = kani::any();
-    let ring: u32 = kani::any();
-    let message: u32 = kani::any();
-    let outbound: bool = kani::any();
-    let result = expired(phase, elapsed, screen, ring, message, outbound);
-    assert!(
-        (result == Timeout::Ring) == (phase == Phase::Screening && elapsed >= u64::from(screen))
-    );
-    assert!(
-        (result == Timeout::Message)
-            == (phase == Phase::Ringing && elapsed >= u64::from(ring) && !outbound)
-    );
-    assert!(
-        (result == Timeout::End)
-            == ((phase == Phase::Voicemail && elapsed >= u64::from(message))
-                || (phase == Phase::Ringing && elapsed >= u64::from(ring) && outbound)
-                || (phase == Phase::Offered && elapsed >= 5))
-    );
-    if matches!(phase, Phase::Connected | Phase::Held | Phase::Ended) {
-        assert!(result == Timeout::None);
-    }
-    kani::cover!(result == Timeout::Message && elapsed == u64::from(ring));
-}
 fn arbitrary_phase() -> Phase {
     kani::any()
 }
