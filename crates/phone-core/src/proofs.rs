@@ -169,20 +169,6 @@ fn negative_control_rejects_a_reopened_call() {
 }
 
 #[kani::proof]
-fn identifiers_preserve_every_nonzero_value_and_refuse_zero() {
-    let value: u64 = kani::any();
-    match CallId::new(value) {
-        Ok(id) => {
-            assert!(value != 0);
-            assert!(id.get() == value);
-        }
-        Err(_) => assert!(value == 0),
-    }
-    kani::cover!(value == 0);
-    kani::cover!(value == u64::MAX);
-}
-
-#[kani::proof]
 fn update_transitions_preserve_the_required_predecessors() {
     use crate::update::{Action, Phase};
     let phase: Phase = kani::any();
@@ -326,23 +312,6 @@ fn accepted_numbers_cannot_contain_dialplan_syntax() {
         expected &= byte.is_ascii_digit() || (index == 0 && *byte == b'+' && input.len() > 1);
     }
     assert_eq!(parsed.is_ok(), expected);
-}
-
-#[kani::proof]
-fn line_ownership_cannot_be_replaced() {
-    let first: u64 = kani::any();
-    let second: u64 = kani::any();
-    if let (Ok(first), Ok(second)) = (CallId::new(first), CallId::new(second)) {
-        let line = Line::default().acquire(first).unwrap();
-        assert!(Line::default().owner().is_none());
-        assert_eq!(line.owner(), Some(first));
-        assert_eq!(line.acquire(second), Err(Refusal::Busy));
-        assert_eq!(line.release(first).unwrap(), Line::default());
-        if first != second {
-            assert_eq!(line.release(second), Err(Refusal::WrongOwner));
-        }
-        kani::cover!(first != second);
-    }
 }
 
 #[kani::proof]

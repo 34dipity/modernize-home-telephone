@@ -1,6 +1,5 @@
 use phone_core::{
-    Action, CallId, Line, Phase, Purge, Recording, Refusal, Route, Rule, initial_route,
-    recording_policy,
+    Action, Phase, Purge, Recording, Refusal, Route, Rule, initial_route, recording_policy,
 };
 
 #[test]
@@ -37,10 +36,6 @@ fn recording_capacity_reserves_every_copy_and_refuses_overflow() {
     );
 }
 
-fn id(value: u64) -> CallId {
-    CallId::new(value).unwrap()
-}
-
 #[test]
 fn dial_numbers_accept_exactly_bounded_ascii_digits_with_an_optional_leading_plus() {
     use phone_core::DialNumber;
@@ -64,27 +59,6 @@ fn dial_numbers_accept_exactly_bounded_ascii_digits_with_an_optional_leading_plu
     assert!(DialNumber::parse(b"+").is_err());
     assert!(DialNumber::parse(b"+0").is_ok());
     assert!(DialNumber::parse(&[b'1'; 1024]).is_err());
-}
-
-#[test]
-fn ids_reject_zero_and_preserve_all_other_values() {
-    assert_eq!(CallId::new(0), Err(Refusal::InvalidId));
-    for value in [1, 2, u64::MAX] {
-        assert_eq!(id(value).get(), value);
-    }
-}
-
-#[test]
-fn the_external_line_has_exactly_one_owner() {
-    let empty = Line::default();
-    assert_eq!(empty.owner(), None);
-    let occupied = empty.acquire(id(1)).unwrap();
-    assert_eq!(occupied.owner(), Some(id(1)));
-    assert_eq!(occupied.acquire(id(2)), Err(Refusal::Busy));
-    assert_eq!(occupied.acquire(id(1)), Err(Refusal::Busy));
-    assert_eq!(occupied.release(id(2)), Err(Refusal::WrongOwner));
-    assert_eq!(occupied.release(id(1)).unwrap(), empty);
-    assert_eq!(empty.release(id(1)), Err(Refusal::WrongOwner));
 }
 
 #[test]

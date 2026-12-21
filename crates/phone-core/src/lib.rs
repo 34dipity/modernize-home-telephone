@@ -13,16 +13,9 @@ pub mod update;
 pub const MAX_DIAL_NUMBER_BYTES: usize = 32;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CallId(u64);
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Refusal {
-    InvalidId,
     Busy,
-    WrongOwner,
     InvalidTransition,
-    Overflow,
-    InvalidAcknowledgement,
     InvalidNumber,
 }
 
@@ -46,43 +39,6 @@ impl<'a> DialNumber<'a> {
     }
     pub const fn bytes(self) -> &'a [u8] {
         self.0
-    }
-}
-
-impl CallId {
-    pub const fn new(value: u64) -> Result<Self, Refusal> {
-        if value == 0 {
-            Err(Refusal::InvalidId)
-        } else {
-            Ok(Self(value))
-        }
-    }
-
-    pub const fn get(self) -> u64 {
-        self.0
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct Line {
-    owner: Option<CallId>,
-}
-
-impl Line {
-    pub const fn owner(self) -> Option<CallId> {
-        self.owner
-    }
-    pub fn acquire(self, id: CallId) -> Result<Self, Refusal> {
-        match self.owner {
-            None => Ok(Self { owner: Some(id) }),
-            Some(_) => Err(Refusal::Busy),
-        }
-    }
-    pub fn release(self, id: CallId) -> Result<Self, Refusal> {
-        match self.owner {
-            Some(owner) if owner == id => Ok(Self::default()),
-            None | Some(_) => Err(Refusal::WrongOwner),
-        }
     }
 }
 
