@@ -445,11 +445,12 @@ pub fn uncalled_decisions(
             module => format!("phone_core::{module}"),
         };
         for item in syn::parse_file(source)?.items {
+            let mut uses = CoreUses::default();
+            uses.visit_item(&item);
             let (owner, functions) = match item {
-                syn::Item::Fn(function) => (
-                    None,
-                    vec![(function.vis, function.sig.ident, *function.block)],
-                ),
+                syn::Item::Fn(function) => (None, vec![(function.vis, function.sig.ident, uses)]),
+                syn::Item::Struct(data) => (None, vec![(data.vis, data.ident, uses)]),
+                syn::Item::Enum(data) => (None, vec![(data.vis, data.ident, uses)]),
                 syn::Item::Impl(implementation) if implementation.trait_.is_none() => {
                     let syn::Type::Path(owner) = *implementation.self_ty else {
                         continue;
@@ -460,7 +461,9 @@ pub fn uncalled_decisions(
                         .into_iter()
                         .filter_map(|item| match item {
                             syn::ImplItem::Fn(method) => {
-                                Some((method.vis, method.sig.ident, method.block))
+                                let mut uses = CoreUses::default();
+                                uses.visit_impl_item_fn(&method);
+                                Some((method.vis, method.sig.ident, uses))
                             }
                             _ => None,
                         });
@@ -468,9 +471,7 @@ pub fn uncalled_decisions(
                 }
                 _ => continue,
             };
-            for (visibility, name, block) in functions {
-                let mut uses = CoreUses::default();
-                uses.visit_block(&block);
+            for (visibility, name, uses) in functions {
                 let path = format!("{}::{name}", owner.as_ref().unwrap_or(&module));
                 let public = matches!(visibility, syn::Visibility::Public(_));
                 decisions.insert(path, (owner.clone(), name.to_string(), uses.calls, public));

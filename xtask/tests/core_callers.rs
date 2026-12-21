@@ -37,7 +37,7 @@ fn a_core_method_needs_a_production_caller_of_its_own_type() {
     ];
     assert_eq!(
         xtask::assurance::uncalled_decisions(&core, &production).unwrap(),
-        ["Kind::idle", "Line::acquire"]
+        ["Kind::idle", "Line", "Line::acquire"]
     );
 }
 #[test]
@@ -59,7 +59,20 @@ fn repository_core_decisions_have_production_callers() {
     let error = xtask::assurance::core_callers("..".as_ref()).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "public phone-core decisions lack a production caller: CallId::get, CallId::new, Line::acquire, Line::owner, Line::release, Playback::acknowledge, Playback::acknowledged_bytes, Playback::played_ms, Playback::queued_bytes, Playback::sent, Playback::total_bytes, classified_route, timers::expired"
+        "public phone-core decisions lack a production caller: CallId, CallId::get, CallId::new, Classification, Line, Line::acquire, Line::owner, Line::release, Playback, Playback::acknowledge, Playback::acknowledged_bytes, Playback::played_ms, Playback::queued_bytes, Playback::sent, Playback::total_bytes, classified_route, timers::Timeout, timers::expired"
+    );
+}
+#[test]
+fn a_public_core_type_needs_a_production_caller() {
+    let core = [(
+        "",
+        "pub enum Classification { Spam, Human }\npub struct Number(u64);\npub fn decide() -> Option<Route> { None }\npub enum Route { Ring(Detail) }\npub struct Detail;\n",
+    )];
+    let production =
+        ["use phone_core::Number;\nfn run(number: Number) {\n    phone_core::decide();\n}\n"];
+    assert_eq!(
+        xtask::assurance::uncalled_decisions(&core, &production).unwrap(),
+        ["Classification"]
     );
 }
 #[test]
@@ -71,7 +84,7 @@ fn a_core_method_reached_through_another_decision_needs_its_type_there() {
     let production = ["fn run() -> u64 {\n    phone_core::decide()\n}\n"];
     assert_eq!(
         xtask::assurance::uncalled_decisions(&core, &production).unwrap(),
-        ["Id::get", "Id::new"]
+        ["Id", "Id::get", "Id::new"]
     );
 }
 #[test]
