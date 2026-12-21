@@ -1121,6 +1121,39 @@ async fn a_restarted_server_ends_the_hold_that_the_gateway_ended() {
 }
 
 #[tokio::test]
+async fn a_restarted_server_saves_the_ended_hold_after_a_refused_write() {
+    let mut home = Home::start().await;
+    let id = home.connected(LINE).await;
+    home.control.command(id, Command::Hold).await.unwrap();
+    home.control.shutdown().await;
+    let Home {
+        gateway,
+        directory,
+        control,
+        ..
+    } = home;
+    drop(control);
+    let other = rusqlite::Connection::open(directory.path().join("phone.sqlite")).unwrap();
+    other
+        .execute_batch("CREATE TRIGGER refuse BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        .unwrap();
+    let opened = gateway.streams();
+    let control = connect(&gateway, directory.path(), |_| {}).await;
+    let repeated = async {
+        while gateway.streams() < opened + 3 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let repeated = tokio::time::timeout(PATIENCE, repeated).await.is_ok();
+    let early = control.ready();
+    other.execute_batch("DROP TRIGGER refuse").unwrap();
+    control.wait_ready().await.unwrap();
+    let saved = control.store.get(id).await.unwrap().unwrap().phase;
+    control.shutdown().await;
+    assert_eq!((repeated, early, saved), (true, false, Phase::Connected));
+}
+
+#[tokio::test]
 async fn a_restarted_server_notices_the_answer_that_it_missed() {
     let mut home = Home::with(|config| recorded(config, 60)).await;
     let id = home.offer(LINE, NUMBER);

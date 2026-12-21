@@ -630,7 +630,11 @@ impl Actor {
             return Ok(());
         };
         self.occupy(Some(Active::adopted(call, &self.config)));
-        self.resume().await
+        let resumed = self.resume().await;
+        if resumed.is_err() {
+            self.active = None;
+        }
+        resumed
     }
 
     /// Marks a recording that the gateway never stored, during the call or after its end.
