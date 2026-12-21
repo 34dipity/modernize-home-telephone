@@ -55,14 +55,6 @@ fn a_call_inside_a_macro_counts_as_a_production_caller() {
     );
 }
 #[test]
-fn repository_core_decisions_have_production_callers() {
-    let error = xtask::assurance::core_callers("..".as_ref()).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "public phone-core decisions lack a production caller: CallId, CallId::get, CallId::new, Line, Line::acquire, Line::owner, Line::release"
-    );
-}
-#[test]
 fn a_public_core_type_needs_a_production_caller() {
     let core = [(
         "",

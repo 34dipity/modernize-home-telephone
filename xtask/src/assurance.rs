@@ -558,7 +558,8 @@ pub fn contract_sources() -> anyhow::Result<()> {
     check_harnesses(
         &std::fs::read_to_string("crates/phone-core/src/proofs.rs")?,
         &names()?,
-    )
+    )?;
+    core_callers(Path::new("."))
 }
 #[derive(Clone, Copy, Debug, clap::ValueEnum, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
