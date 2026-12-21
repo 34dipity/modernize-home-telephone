@@ -1,6 +1,6 @@
 use phone_core::{
-    Action, CallId, Classification, Line, Phase, Playback, Purge, Recording, Refusal, Route, Rule,
-    classified_route, initial_route, recording_policy,
+    Action, CallId, Line, Phase, Playback, Purge, Recording, Refusal, Route, Rule, initial_route,
+    recording_policy,
 };
 
 #[test]
@@ -124,15 +124,10 @@ fn every_transition_is_specified_including_refusals() {
 }
 
 #[test]
-fn number_rules_and_aggressive_spam_decisions_route_calls() {
+fn number_rules_route_calls() {
     assert_eq!(initial_route(Rule::Allow), Route::Ring);
     assert_eq!(initial_route(Rule::Block), Route::End);
     assert_eq!(initial_route(Rule::Screen), Route::Screen);
-    assert_eq!(classified_route(Classification::Continue), Route::Continue);
-    assert_eq!(classified_route(Classification::Spam), Route::End);
-    assert_eq!(classified_route(Classification::SuspectedSpam), Route::End);
-    assert_eq!(classified_route(Classification::Human), Route::Ring);
-    assert_eq!(classified_route(Classification::Message), Route::Voicemail);
 }
 
 #[test]

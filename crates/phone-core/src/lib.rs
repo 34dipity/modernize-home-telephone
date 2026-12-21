@@ -148,29 +148,11 @@ pub enum Route {
     Voicemail,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(kani, derive(kani::Arbitrary))]
-pub enum Classification {
-    Continue,
-    Spam,
-    SuspectedSpam,
-    Human,
-    Message,
-}
-
 pub fn initial_route(rule: Rule) -> Route {
     match rule {
         Rule::Allow => Route::Ring,
         Rule::Block => Route::End,
         Rule::Screen => Route::Screen,
-    }
-}
-pub fn classified_route(classification: Classification) -> Route {
-    match classification {
-        Classification::Continue => Route::Continue,
-        Classification::Spam | Classification::SuspectedSpam => Route::End,
-        Classification::Human => Route::Ring,
-        Classification::Message => Route::Voicemail,
     }
 }
 

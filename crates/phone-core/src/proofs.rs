@@ -240,25 +240,13 @@ fn update_transitions_preserve_the_required_predecessors() {
 }
 
 #[kani::proof]
-fn routing_preserves_explicit_rules_and_rejects_suspected_spam() {
+fn routing_preserves_explicit_rules() {
     let rule: Rule = kani::any();
     let route = initial_route(rule);
     assert!((route == Route::Ring) == (rule == Rule::Allow));
     assert!((route == Route::End) == (rule == Rule::Block));
     assert!((route == Route::Screen) == (rule == Rule::Screen));
-    let classification: Classification = kani::any();
-    let route = classified_route(classification);
-    assert!(
-        (route == Route::End)
-            == matches!(
-                classification,
-                Classification::Spam | Classification::SuspectedSpam
-            )
-    );
-    assert!((route == Route::Ring) == (classification == Classification::Human));
-    assert!((route == Route::Voicemail) == (classification == Classification::Message));
-    assert!((route == Route::Continue) == (classification == Classification::Continue));
-    kani::cover!(classification == Classification::SuspectedSpam);
+    kani::cover!(rule == Rule::Screen);
 }
 
 #[kani::proof]
