@@ -328,6 +328,105 @@ pub fn check_length_guards(artifact: &str, numbers: &str) -> anyhow::Result<()> 
     }),"number length guard no longer refines the bounded scanner proof");
     Ok(())
 }
+/// The `phone_core` paths and the called names in a source.
+#[derive(Default)]
+struct CoreUses {
+    imports: BTreeMap<String, String>,
+    items: BTreeSet<String>,
+    calls: BTreeSet<String>,
+}
+impl CoreUses {
+    fn import(&mut self, prefix: &str, tree: &syn::UseTree) {
+        let (alias, name) = match tree {
+            syn::UseTree::Path(path) if prefix.is_empty() && path.ident != "phone_core" => return,
+            syn::UseTree::Path(path) => {
+                return self.import(&format!("{prefix}{}::", path.ident), &path.tree);
+            }
+            syn::UseTree::Group(group) => {
+                return group
+                    .items
+                    .iter()
+                    .for_each(|tree| self.import(prefix, tree));
+            }
+            syn::UseTree::Name(name) => (&name.ident, &name.ident),
+            syn::UseTree::Rename(name) => (&name.rename, &name.ident),
+            syn::UseTree::Glob(_) => return,
+        };
+        self.imports
+            .insert(alias.to_string(), format!("{prefix}{name}"));
+    }
+}
+impl<'ast> Visit<'ast> for CoreUses {
+    fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
+        self.import("", &item.tree);
+    }
+    fn visit_path(&mut self, path: &'ast syn::Path) {
+        let mut names = path
+            .segments
+            .iter()
+            .map(|segment| segment.ident.to_string());
+        let first = names.next().unwrap_or_default();
+        let root = match first.as_str() {
+            "phone_core" => Some(first),
+            _ => self.imports.get(&first).cloned(),
+        };
+        if let Some(mut full) = root {
+            self.items.insert(full.clone());
+            for name in names {
+                full = format!("{full}::{name}");
+                self.items.insert(full.clone());
+            }
+        }
+        self.calls.extend(
+            path.segments
+                .last()
+                .map(|segment| segment.ident.to_string()),
+        );
+        syn::visit::visit_path(self, path);
+    }
+}
+/// Names each public decision of the core that no production source reaches, directly or through another decision.
+pub fn uncalled_decisions(
+    core: &[(&str, &str)],
+    production: &[&str],
+) -> anyhow::Result<Vec<String>> {
+    let mut decisions = BTreeMap::new();
+    for (module, source) in core {
+        let module = match module {
+            &"" => "phone_core".to_owned(),
+            module => format!("phone_core::{module}"),
+        };
+        for item in syn::parse_file(source)?.items {
+            if let syn::Item::Fn(function) = item
+                && matches!(function.vis, syn::Visibility::Public(_))
+            {
+                let mut uses = CoreUses::default();
+                uses.visit_block(&function.block);
+                let name = function.sig.ident.to_string();
+                decisions.insert(format!("{module}::{name}"), (name, uses.calls));
+            }
+        }
+    }
+    let mut uses = CoreUses::default();
+    for source in production {
+        uses.imports.clear();
+        uses.visit_file(&syn::parse_file(source)?);
+    }
+    let mut reached = BTreeSet::new();
+    while let Some(path) = decisions.iter().find_map(|(path, (name, _))| {
+        let nested = reached
+            .iter()
+            .any(|caller: &String| decisions[caller].1.contains(name));
+        (!reached.contains(path) && (uses.items.contains(path) || nested)).then(|| path.clone())
+    }) {
+        reached.insert(path);
+    }
+    Ok(decisions
+        .into_keys()
+        .filter(|path| !reached.contains(path))
+        .map(|path| path["phone_core::".len()..].to_owned())
+        .collect())
+}
 pub fn contract_sources() -> anyhow::Result<()> {
     let artifact = std::fs::read_to_string("crates/phone-core/src/artifact.rs")?;
     check_ghost_erasure(&artifact)?;
