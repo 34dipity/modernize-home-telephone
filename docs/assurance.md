@@ -78,7 +78,11 @@ Native report upload and the final evidence check exercise the real file-permiss
 ## Prove the pure production boundary
 
 The [Kani inventory](../verification/contracts.toml) imports executable production functions from `phone-core`.
-It covers call ownership, every call and update action, terminal state refusal, number validation, directory number normalization, shared caller labels, path traversal refusal, routing, retention, playback marks, deadlines, input lengths, and streamed byte budgets.
+It covers every call and update action, terminal state refusal, number validation, directory number normalization, shared caller labels, path traversal refusal, routing, retention, input lengths, and streamed byte budgets.
+The contract source check refuses a public `phone-core` function, method, struct, or enum that the server, its plugins, and the xtask management tool don't reach.
+It resolves `phone_core` paths through imports and macro arguments, skips inline unit test modules, and follows calls through private core helpers.
+A method counts as reached when production code names its type and calls any method with the same name.
+The check can miss an unused method that shares its name with a called one.
 Enums use their complete generated domains.
 Integer properties quantify the declared Rust integer domains, including zero, exact limits, integer extrema, checked overflow, and clock regression where applicable.
 The proof target uses 64-bit integer and pointer semantics, matching the intended ARM64 runtime's integer widths.
@@ -97,7 +101,7 @@ The path scanner's loop contracts observe an arbitrary byte position while the p
 Kani 0.68.0 runs with loop contracts and an explicit C Bounded Model Checker (CBMC) object-bit configuration.
 The positive gate requires the exact expected harness set, successful assertions, and satisfiable coverage checks.
 Three negative controls must fail for identified properties rather than for compilation or tool errors.
-The first asserts lost ownership after acquiring a line.
+The first asserts that an ended call can ring again.
 The second copies the core and replaces path validation with unconditional acceptance, requiring a loop invariant failure.
 The third expands the accepted ASCII alphabet and requires the independent path specification to fail.
 The copied implementations stay inside the verification run directory.
@@ -202,7 +206,7 @@ The core forbids unsafe Rust and has no third-party runtime dependencies.
 
 `just fuzz` runs two targets with two fixed seeds each and 10000 executions per seed.
 The total campaign is 40000 executions with an input length limit of 512 and AddressSanitizer enabled.
-The targets compare path and number parsing with independent specifications and exercise sequences of state and ownership operations.
+The targets compare path and number parsing with independent specifications and exercise sequences of call state operations.
 The campaign copies versioned seed corpora into a private run directory and replays their inputs before mutation.
 Successful parser results must preserve their input bytes and round trip through the public parser.
 Execution count and seeds determine the campaign's scope.
