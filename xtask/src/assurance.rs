@@ -328,7 +328,7 @@ pub fn check_length_guards(artifact: &str, numbers: &str) -> anyhow::Result<()> 
     }),"number length guard no longer refines the bounded scanner proof");
     Ok(())
 }
-/// The `phone_core` paths and the called names in a source.
+/// The `phone_core` paths and every path segment or method name in a source.
 #[derive(Default)]
 struct CoreUses {
     imports: BTreeMap<String, String>,
@@ -370,7 +370,7 @@ impl CoreUses {
                 self.items.insert(full.clone());
             }
         }
-        self.calls.extend(names.last().cloned());
+        self.calls.extend(names.iter().cloned());
     }
     /// Reads paths from macro arguments, which the syntax tree keeps as unparsed tokens.
     fn tokens(&mut self, mut cursor: syn::buffer::Cursor<'_>) {
@@ -486,13 +486,17 @@ pub fn uncalled_decisions(
     }
     let mut reached = BTreeSet::new();
     while let Some(path) = decisions.iter().find_map(|(path, (owner, name, _))| {
-        let method = owner
-            .as_ref()
-            .is_some_and(|owner| uses.items.contains(owner) && uses.calls.contains(name));
-        let nested = reached
-            .iter()
-            .any(|caller: &String| decisions[caller].2.contains(name));
-        (!reached.contains(path) && (uses.items.contains(path) || method || nested))
+        let nested = |name: &str| {
+            reached
+                .iter()
+                .any(|caller: &String| decisions[caller].2.contains(name))
+        };
+        let used = owner.as_ref().is_none_or(|owner: &String| {
+            let (_, ident) = owner.rsplit_once("::").unwrap_or_default();
+            uses.items.contains(owner) || nested(ident)
+        });
+        let method = owner.is_some() && uses.calls.contains(name);
+        (!reached.contains(path) && (uses.items.contains(path) || used && (method || nested(name))))
             .then(|| path.clone())
     }) {
         reached.insert(path);

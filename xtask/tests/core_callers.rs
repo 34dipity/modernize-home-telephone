@@ -54,3 +54,15 @@ fn a_call_inside_a_macro_counts_as_a_production_caller() {
         ["unused"]
     );
 }
+#[test]
+fn a_core_method_reached_through_another_decision_needs_its_type_there() {
+    let core = [(
+        "",
+        "pub fn decide() -> u64 { Inner::new(1).get() }\npub struct Inner(u64);\nimpl Inner {\n    pub fn new(value: u64) -> Self { Self(value) }\n    pub fn get(self) -> u64 { self.0 }\n}\npub struct Id(u64);\nimpl Id {\n    pub fn new(value: u64) -> Self { Self(value) }\n    pub fn get(self) -> u64 { self.0 }\n}\n",
+    )];
+    let production = ["fn run() -> u64 {\n    phone_core::decide()\n}\n"];
+    assert_eq!(
+        xtask::assurance::uncalled_decisions(&core, &production).unwrap(),
+        ["Id::get", "Id::new"]
+    );
+}
