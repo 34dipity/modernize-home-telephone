@@ -55,6 +55,14 @@ fn a_call_inside_a_macro_counts_as_a_production_caller() {
     );
 }
 #[test]
+fn repository_core_decisions_have_production_callers() {
+    let error = xtask::assurance::core_callers("..".as_ref()).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "public phone-core decisions lack a production caller: CallId::get, CallId::new, Line::acquire, Line::owner, Line::release, Playback::acknowledge, Playback::acknowledged_bytes, Playback::played_ms, Playback::queued_bytes, Playback::sent, Playback::total_bytes, classified_route, timers::expired"
+    );
+}
+#[test]
 fn a_core_method_reached_through_another_decision_needs_its_type_there() {
     let core = [(
         "",
@@ -64,5 +72,19 @@ fn a_core_method_reached_through_another_decision_needs_its_type_there() {
     assert_eq!(
         xtask::assurance::uncalled_decisions(&core, &production).unwrap(),
         ["Id::get", "Id::new"]
+    );
+}
+#[test]
+fn a_private_core_helper_passes_on_its_callers() {
+    let core = [(
+        "",
+        "pub fn decide() -> bool { helper() }\nfn helper() -> bool { inner() }\npub fn inner() -> bool { true }\npub struct Number(u64);\nimpl Number {\n    pub fn from_dial() -> Self { Self::digits() }\n    fn digits() -> Self { Self::from_key() }\n    pub const fn from_key() -> Self { Self(1) }\n}\npub fn unused() {}\n",
+    )];
+    let production = [
+        "use phone_core::Number;\nfn run() {\n    phone_core::decide();\n    Number::from_dial();\n}\n",
+    ];
+    assert_eq!(
+        xtask::assurance::uncalled_decisions(&core, &production).unwrap(),
+        ["unused"]
     );
 }

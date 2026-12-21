@@ -470,12 +470,11 @@ pub fn uncalled_decisions(
                 _ => continue,
             };
             for (visibility, name, block) in functions {
-                if matches!(visibility, syn::Visibility::Public(_)) {
-                    let mut uses = CoreUses::default();
-                    uses.visit_block(&block);
-                    let path = format!("{}::{name}", owner.as_ref().unwrap_or(&module));
-                    decisions.insert(path, (owner.clone(), name.to_string(), uses.calls));
-                }
+                let mut uses = CoreUses::default();
+                uses.visit_block(&block);
+                let path = format!("{}::{name}", owner.as_ref().unwrap_or(&module));
+                let public = matches!(visibility, syn::Visibility::Public(_));
+                decisions.insert(path, (owner.clone(), name.to_string(), uses.calls, public));
             }
         }
     }
@@ -485,7 +484,7 @@ pub fn uncalled_decisions(
         uses.visit_file(&syn::parse_file(source)?);
     }
     let mut reached = BTreeSet::new();
-    while let Some(path) = decisions.iter().find_map(|(path, (owner, name, _))| {
+    while let Some(path) = decisions.iter().find_map(|(path, (owner, name, ..))| {
         let nested = |name: &str| {
             reached
                 .iter()
@@ -502,10 +501,52 @@ pub fn uncalled_decisions(
         reached.insert(path);
     }
     Ok(decisions
-        .into_keys()
-        .filter(|path| !reached.contains(path))
-        .map(|path| path["phone_core::".len()..].to_owned())
+        .into_iter()
+        .filter(|(path, (.., public))| *public && !reached.contains(path))
+        .map(|(path, _)| path["phone_core::".len()..].to_owned())
         .collect())
+}
+/// Refuses each public `phone-core` decision that the server, its plugins, and this tool leave uncalled.
+pub fn core_callers(root: &Path) -> anyhow::Result<()> {
+    fn rust(directory: &Path, sources: &mut Vec<(String, String)>) -> anyhow::Result<()> {
+        for entry in std::fs::read_dir(directory)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                rust(&path, sources)?;
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                let stem = path.file_stem().and_then(|stem| stem.to_str());
+                let stem = stem.context("invalid source name")?.to_owned();
+                sources.push((stem, std::fs::read_to_string(&path)?));
+            }
+        }
+        Ok(())
+    }
+    let mut core = vec![];
+    rust(&root.join("crates/phone-core/src"), &mut core)?;
+    let core: Vec<_> = core
+        .iter()
+        .filter(|(module, _)| module != "proofs")
+        .map(|(module, source)| (if module == "lib" { "" } else { module }, source.as_str()))
+        .collect();
+    let mut production = vec![];
+    for entry in std::fs::read_dir(root.join("crates"))? {
+        let path = entry?.path();
+        if !path.ends_with("phone-core") {
+            rust(&path.join("src"), &mut production)?;
+        }
+    }
+    rust(&root.join("xtask/src"), &mut production)?;
+    let production: Vec<_> = production
+        .iter()
+        .map(|(_, source)| source.as_str())
+        .collect();
+    let uncalled = uncalled_decisions(&core, &production)?;
+    ensure!(
+        uncalled.is_empty(),
+        "public phone-core decisions lack a production caller: {}",
+        uncalled.join(", ")
+    );
+    Ok(())
 }
 pub fn contract_sources() -> anyhow::Result<()> {
     let artifact = std::fs::read_to_string("crates/phone-core/src/artifact.rs")?;
