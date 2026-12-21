@@ -1,3 +1,67 @@
+const REMOVED: &str = "pub struct CallId(u64);\nimpl CallId {\n    pub const fn new(value: u64) -> Self { Self(value) }\n    pub const fn get(self) -> u64 { self.0 }\n}\npub struct Line { owner: Option<CallId> }\nimpl Line {\n    pub const fn owner(self) -> Option<CallId> { self.owner }\n    pub fn acquire(self, id: CallId) -> Self { Self { owner: Some(id) } }\n    pub fn release(self, _id: CallId) -> Self { Self { owner: None } }\n}\npub enum Classification { Spam, Human }\npub fn classified_route(classification: Classification) -> Route {\n    match classification { Classification::Spam => Route::End, Classification::Human => Route::Ring }\n}\npub struct Playback { sent: u64, acknowledged: u64 }\nimpl Playback {\n    pub const fn total_bytes(self) -> u64 { self.sent }\n    pub const fn acknowledged_bytes(self) -> u64 { self.acknowledged }\n    pub fn sent(self, bytes: u64) -> Self { Self { sent: bytes, ..self } }\n    pub fn acknowledge(self, bytes: u64) -> Self { Self { acknowledged: bytes, ..self } }\n    pub fn played_ms(self) -> u64 { self.acknowledged / 8 }\n    pub fn queued_bytes(self) -> u64 { self.sent - self.acknowledged }\n}\n";
+const TIMERS: &str = "use crate::Phase;\npub enum Timeout { None, End }\npub fn expired(phase: Phase, elapsed: u64) -> Timeout {\n    if phase == Phase::Offered && elapsed >= 5 { Timeout::End } else { Timeout::None }\n}\n";
+fn rust_sources(directory: &std::path::Path, sources: &mut Vec<(String, String)>) {
+    for entry in std::fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_sources(&path, sources);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            let stem = path.file_stem().unwrap().to_str().unwrap().to_owned();
+            sources.push((stem, std::fs::read_to_string(&path).unwrap()));
+        }
+    }
+}
+#[test]
+fn each_removed_core_decision_is_refused_if_it_returns_without_a_caller() {
+    let mut core = vec![("timers".to_owned(), TIMERS.to_owned())];
+    rust_sources("../crates/phone-core/src".as_ref(), &mut core);
+    core.retain(|(module, _)| module != "proofs");
+    for (module, source) in &mut core {
+        if module == "lib" {
+            module.clear();
+            source.push_str(REMOVED);
+        }
+    }
+    let mut production = vec![];
+    for directory in std::fs::read_dir("../crates").unwrap() {
+        let directory = directory.unwrap().path();
+        if !directory.ends_with("phone-core") {
+            rust_sources(&directory.join("src"), &mut production);
+        }
+    }
+    rust_sources("../xtask/src".as_ref(), &mut production);
+    let core: Vec<_> = core
+        .iter()
+        .map(|(module, source)| (module.as_str(), source.as_str()))
+        .collect();
+    let production: Vec<_> = production
+        .iter()
+        .map(|(_, source)| source.as_str())
+        .collect();
+    assert_eq!(
+        xtask::assurance::uncalled_decisions(&core, &production).unwrap(),
+        [
+            "CallId",
+            "CallId::get",
+            "CallId::new",
+            "Classification",
+            "Line",
+            "Line::acquire",
+            "Line::owner",
+            "Line::release",
+            "Playback",
+            "Playback::acknowledge",
+            "Playback::acknowledged_bytes",
+            "Playback::played_ms",
+            "Playback::queued_bytes",
+            "Playback::sent",
+            "Playback::total_bytes",
+            "classified_route",
+            "timers::Timeout",
+            "timers::expired",
+        ]
+    );
+}
 #[test]
 fn a_public_core_decision_without_a_production_caller_is_refused() {
     let core = [
