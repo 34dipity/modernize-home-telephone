@@ -335,6 +335,7 @@ struct CoreUses {
     module: Option<String>,
     owner: Option<String>,
     imports: BTreeMap<String, String>,
+    globs: BTreeSet<String>,
     items: BTreeSet<String>,
     calls: BTreeSet<String>,
 }
@@ -345,8 +346,12 @@ impl CoreUses {
             module,
             owner,
             imports,
+            globs: self.globs.clone(),
             ..Self::default()
         }
+    }
+    fn scope(&self) -> (BTreeMap<String, String>, BTreeSet<String>) {
+        (self.imports.clone(), self.globs.clone())
     }
     fn root(&self, first: &str) -> Option<String> {
         match (first, &self.module) {
@@ -392,16 +397,25 @@ impl CoreUses {
             }
             syn::UseTree::Name(name) => (&name.ident, &name.ident),
             syn::UseTree::Rename(name) => (&name.rename, &name.ident),
-            syn::UseTree::Glob(_) => return,
+            syn::UseTree::Glob(_) => {
+                self.globs.insert(prefix.trim_end_matches("::").to_owned());
+                return;
+            }
         };
         self.imports
             .insert(alias.to_string(), format!("{prefix}{name}"));
     }
+    /// Records the path a name resolves to, and each path a glob import can supply for it.
     fn path(&mut self, names: &[String]) {
         let Some((first, rest)) = names.split_first() else {
             return;
         };
-        if let Some(mut full) = self.root(first) {
+        let globs: Vec<_> = self
+            .globs
+            .iter()
+            .map(|glob| format!("{glob}::{first}"))
+            .collect();
+        for mut full in self.root(first).into_iter().chain(globs) {
             self.items.insert(full.clone());
             for name in rest {
                 full = format!("{full}::{name}");
@@ -474,25 +488,26 @@ impl<'ast> Visit<'ast> for CoreUses {
         }
     }
     fn visit_file(&mut self, file: &'ast syn::File) {
-        let outer = self.imports.clone();
+        let outer = self.scope();
         self.declare(&file.items);
         syn::visit::visit_file(self, file);
-        self.imports = outer;
+        (self.imports, self.globs) = outer;
     }
     fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
-        let outer = std::mem::take(&mut self.imports);
+        let outer = self.scope();
+        (self.imports, self.globs) = Default::default();
         self.declare(item.content.iter().flat_map(|(_, items)| items));
         syn::visit::visit_item_mod(self, item);
-        self.imports = outer;
+        (self.imports, self.globs) = outer;
     }
     fn visit_block(&mut self, block: &'ast syn::Block) {
-        let outer = self.imports.clone();
+        let outer = self.scope();
         self.declare(block.stmts.iter().filter_map(|statement| match statement {
             syn::Stmt::Item(item) => Some(item),
             _ => None,
         }));
         syn::visit::visit_block(self, block);
-        self.imports = outer;
+        (self.imports, self.globs) = outer;
     }
     fn visit_path(&mut self, path: &'ast syn::Path) {
         let names: Vec<_> = path

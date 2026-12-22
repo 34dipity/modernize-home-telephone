@@ -141,6 +141,21 @@ fn a_production_import_applies_to_its_whole_scope_and_no_other() {
     );
 }
 #[test]
+fn a_glob_import_reaches_the_decisions_it_names() {
+    let core = [
+        (
+            "",
+            "pub mod policy;\npub fn entry() {\n    use crate::policy::*;\n    decide();\n}\n",
+        ),
+        ("policy", "pub fn decide() {}\npub fn idle() {}\n"),
+    ];
+    let production = ["use phone_core::*;\nfn run() {\n    entry();\n}\n"];
+    assert_eq!(
+        xtask::assurance::uncalled_decisions(&core, &production).unwrap(),
+        ["policy::idle"]
+    );
+}
+#[test]
 fn a_core_method_needs_a_production_caller_of_its_own_type() {
     let core = [(
         "",
