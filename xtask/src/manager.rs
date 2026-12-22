@@ -470,6 +470,16 @@ impl Installation {
         }
         Ok(())
     }
+    /// Restarts the gateway, and returns after the server can use it again.
+    pub fn restart_gateway(&self) -> anyhow::Result<()> {
+        ensure!(
+            self.gateway_runs()?,
+            "the gateway must run before its restart"
+        );
+        let (_, gateway) = self.names();
+        output(crate::container::command()?.args(["restart", "--time", "20", &gateway]))?;
+        self.wait_health()
+    }
     fn marker(&self) -> PathBuf {
         self.directory.join("run/homephone-maintenance")
     }

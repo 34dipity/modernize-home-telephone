@@ -116,23 +116,27 @@ impl LabLine {
     }
 }
 
-/// Lets the handset ring until the caller gives up, and requires that the ringing then stops.
-pub fn abandoned_call(
-    directory: &Path,
-    password: &str,
-    callers: &mut CallerLine,
-) -> anyhow::Result<[PathBuf; 2]> {
-    let handset = Handset::ringing(directory, password)?;
-    callers.dial(&LabCall::new(
-        "0312345678",
-        Duration::from_secs(5),
-        Duration::ZERO,
-    )?)?;
-    handset
-        .finish(directory)
-        .context("the handset did not finish after the caller gave up")?;
-    callers.finish()?;
-    Ok(["csv", "log"].map(|kind| directory.join(format!("handset.{kind}"))))
+impl CallerLine {
+    /// Registers a handset, restarts the gateway, and calls until the caller gives up.
+    /// The handset must ring without another registration, and then stop.
+    pub fn abandon_after(
+        &mut self,
+        directory: &Path,
+        restart: impl FnOnce() -> anyhow::Result<()>,
+    ) -> anyhow::Result<[PathBuf; 2]> {
+        let handset = Handset::ringing(directory, &self.password)?;
+        restart()?;
+        self.dial(&LabCall::new(
+            "0312345678",
+            Duration::from_secs(5),
+            Duration::ZERO,
+        )?)?;
+        handset
+            .finish(directory)
+            .context("the handset did not finish after the caller gave up")?;
+        self.finish()?;
+        Ok(["csv", "log"].map(|kind| directory.join(format!("handset.{kind}"))))
+    }
 }
 
 pub fn lab_call(directory: &Path, number: &str, patience: u64, talk: u64) -> anyhow::Result<()> {

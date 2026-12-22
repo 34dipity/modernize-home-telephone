@@ -35,7 +35,8 @@ The browser command starts a bounded SIPp responder using the User Datagram Prot
 The responder echoes Real-time Transport Protocol (RTP) media on port 6000.
 The fixture leaves the adjacent control port closed while the browser checks the echoed audio.
 The browser suite verifies outgoing calls, answered and abandoned incoming calls, hold, resume, number rules, recording, accessibility, and narrow layout.
-It then lets a simulated handset ring and requires the ringing to stop after the caller gives up.
+It then restarts the gateway and calls a simulated handset that registered before the restart.
+The handset must ring without another registration and stop after the caller gives up.
 SIPp must report exactly one completed dialog and no failed or active call.
 
 Deployment rehearsal requires an idle mock installation built from the current sources.

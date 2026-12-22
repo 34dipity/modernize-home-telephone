@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-use xtask::manager::{CALL_RELEASE_SCHEMA, Image, Release, stop};
+use xtask::manager::{CALL_RELEASE_SCHEMA, Image, Installation, Release, stop};
 
 const PRIVATE_EXECUTABLE_MODE: u32 = 0o700;
 const INSTANCE: &str = "00000000-0000-0000-0000-000000000001";
@@ -55,8 +55,20 @@ fn install(root: &Path, listen: std::net::SocketAddr) -> PathBuf {
 }
 
 /// Stops an installation whose server misses the calls of the gateway.
-/// Returns the error and the commands that reached the container engine.
 fn stopped(gateway_runs: bool) -> (Option<String>, String) {
+    observed("stop_child", gateway_runs, |request| {
+        let refused = request.contains("refuse_calls");
+        (if refused { 503 } else { 204 }, String::new())
+    })
+}
+
+/// Runs a child test against an installation whose server gives the answers.
+/// Returns the error and the commands that reached the container engine.
+fn observed(
+    child: &str,
+    gateway_runs: bool,
+    mut answer: impl FnMut(&str) -> (u16, String) + Send + 'static,
+) -> (Option<String>, String) {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().canonicalize().unwrap();
     let docker = path.join("docker");
@@ -66,25 +78,23 @@ fn stopped(gateway_runs: bool) -> (Option<String>, String) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let directory = install(&path, listener.local_addr().unwrap());
     std::thread::spawn(move || {
-        let (mut socket, _) = listener.accept().unwrap();
-        let request = support::read_request(&mut socket);
-        let request = String::from_utf8(request).unwrap();
-        let status = if request.contains("refuse_calls") {
-            503
-        } else {
-            204
-        };
-        write!(
-            socket,
-            "HTTP/1.1 {status} Result\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-        )
-        .unwrap();
+        for socket in listener.incoming() {
+            let mut socket = socket.unwrap();
+            let request = support::read_request(&mut socket);
+            let (status, body) = answer(&String::from_utf8(request).unwrap());
+            write!(
+                socket,
+                "HTTP/1.1 {status} Result\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        }
     });
     let mut paths = vec![path.clone()];
     paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
     let log = path.join("docker.log");
     let output = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "stop_child", "--nocapture"])
+        .args(["--exact", child, "--nocapture"])
         .env("PATH", std::env::join_paths(paths).unwrap())
         .env_remove("HOMEPHONE_CONTAINER_ENGINE")
         .env("HOMEPHONE_DOCKER_LOG", &log)
@@ -119,4 +129,30 @@ fn an_installation_stops_after_its_gateway_already_stopped() {
     assert_eq!(error, None);
     let stops = commands.lines().filter(|line| line.starts_with("stop "));
     assert_eq!(stops.count(), 3, "{commands}");
+}
+
+#[test]
+fn restart_child() {
+    if let Some(directory) = std::env::var_os("HOMEPHONE_STOPPED_INSTALLATION") {
+        let installation = Installation::open(Path::new(&directory)).unwrap();
+        installation.restart_gateway().unwrap();
+    }
+}
+
+#[test]
+fn a_restarted_gateway_serves_the_home_again_before_the_next_call() {
+    let (check, checks) = std::sync::mpsc::channel();
+    let mut answers = [503, 204].into_iter();
+    let (error, commands) = observed("restart_child", true, move |request| {
+        if request.starts_with("GET /api/status ") {
+            return (200, format!("{{\"instance_id\":\"{INSTANCE}\"}}"));
+        }
+        check.send(()).unwrap();
+        (answers.next().unwrap(), String::new())
+    });
+    assert_eq!(error, None);
+    let restarts = commands.lines().filter(|line| line.starts_with("restart "));
+    let gateway = "restart homephone-00000000000000000000000000000001-gateway";
+    assert_eq!(restarts.collect::<Vec<_>>(), [gateway]);
+    assert_eq!(checks.try_iter().count(), 2);
 }

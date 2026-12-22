@@ -7,7 +7,7 @@ pub use authentication::{
     scenario,
 };
 pub use caller::LabCall;
-pub use line::{LabLine, abandoned_call, lab_call};
+pub use line::{LabLine, lab_call};
 
 const IMAGE_ID_LENGTH: usize = 71;
 const IMAGE_ID_PREFIX_LENGTH: usize = 7;
