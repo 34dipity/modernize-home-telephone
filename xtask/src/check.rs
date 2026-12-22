@@ -372,11 +372,11 @@ pub fn browser(directory: &Path) -> anyhow::Result<()> {
     browser?;
     sip?;
     left?;
-    trace.files.extend(crate::sip_fixture::abandoned_call(
-        &trace.directory.join("abandoned"),
-        &password,
-        &mut callers,
-    )?);
+    let abandoned = trace.directory.join("abandoned");
+    let restart = || installation.restart_gateway();
+    trace
+        .files
+        .extend(callers.abandon_after(&abandoned, restart)?);
     trace.files.extend([
         trace.directory.join("sip.csv"),
         trace.directory.join("sip.log"),
