@@ -47,7 +47,7 @@ reqwest = { version = "0.13.5", features = [
   "multipart",
   "stream",
 ] }
-rusterisk-client = { git = "https://github.com/P4suta/Rusterisk", rev = "385fa54d76a8cab8c8ac001e3f22a580ca720bf3" }
+rusterisk-client = { git = "https://github.com/P4suta/Rusterisk", rev = "e93528e880d4f22b5ddc1005b348d818a2481d5a" }
 rpassword = "=7.5.5"
 indicatif = "=0.18.6"
 rusqlite = { version = "0.41.1", features = ["bundled", "backup"] }

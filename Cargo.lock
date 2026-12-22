@@ -2150,7 +2150,7 @@ dependencies = [
 [[package]]
 name = "rusterisk-api"
 version = "0.2.0"
-source = "git+https://github.com/P4suta/Rusterisk?rev=385fa54d76a8cab8c8ac001e3f22a580ca720bf3#385fa54d76a8cab8c8ac001e3f22a580ca720bf3"
+source = "git+https://github.com/P4suta/Rusterisk?rev=e93528e880d4f22b5ddc1005b348d818a2481d5a#e93528e880d4f22b5ddc1005b348d818a2481d5a"
 dependencies = [
  "schemars",
  "serde",
@@ -2160,7 +2160,7 @@ dependencies = [
 [[package]]
 name = "rusterisk-client"
 version = "0.2.0"
-source = "git+https://github.com/P4suta/Rusterisk?rev=385fa54d76a8cab8c8ac001e3f22a580ca720bf3#385fa54d76a8cab8c8ac001e3f22a580ca720bf3"
+source = "git+https://github.com/P4suta/Rusterisk?rev=e93528e880d4f22b5ddc1005b348d818a2481d5a#e93528e880d4f22b5ddc1005b348d818a2481d5a"
 dependencies = [
  "base64 0.23.1",
  "reqwest",
@@ -2175,7 +2175,7 @@ dependencies = [
 [[package]]
 name = "rusterisk-core"
 version = "0.2.0"
-source = "git+https://github.com/P4suta/Rusterisk?rev=385fa54d76a8cab8c8ac001e3f22a580ca720bf3#385fa54d76a8cab8c8ac001e3f22a580ca720bf3"
+source = "git+https://github.com/P4suta/Rusterisk?rev=e93528e880d4f22b5ddc1005b348d818a2481d5a#e93528e880d4f22b5ddc1005b348d818a2481d5a"
 
 [[package]]
 name = "rustix"
