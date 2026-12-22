@@ -363,6 +363,16 @@ impl CoreUses {
             }),
         }
     }
+    /// Binds every import of a scope before its first reference, as Rust does.
+    fn declare<'a>(&mut self, items: impl IntoIterator<Item = &'a syn::Item>) {
+        for item in items {
+            if let syn::Item::Use(item) = item
+                && !test_only(&item.attrs)
+            {
+                self.import("", &item.tree);
+            }
+        }
+    }
     fn import(&mut self, prefix: &str, tree: &syn::UseTree) {
         let (alias, name) = match tree {
             syn::UseTree::Path(path) if prefix.is_empty() => {
@@ -463,8 +473,26 @@ impl<'ast> Visit<'ast> for CoreUses {
             syn::visit::visit_impl_item(self, item);
         }
     }
-    fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
-        self.import("", &item.tree);
+    fn visit_file(&mut self, file: &'ast syn::File) {
+        let outer = self.imports.clone();
+        self.declare(&file.items);
+        syn::visit::visit_file(self, file);
+        self.imports = outer;
+    }
+    fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
+        let outer = std::mem::take(&mut self.imports);
+        self.declare(item.content.iter().flat_map(|(_, items)| items));
+        syn::visit::visit_item_mod(self, item);
+        self.imports = outer;
+    }
+    fn visit_block(&mut self, block: &'ast syn::Block) {
+        let outer = self.imports.clone();
+        self.declare(block.stmts.iter().filter_map(|statement| match statement {
+            syn::Stmt::Item(item) => Some(item),
+            _ => None,
+        }));
+        syn::visit::visit_block(self, block);
+        self.imports = outer;
     }
     fn visit_path(&mut self, path: &'ast syn::Path) {
         let names: Vec<_> = path
@@ -503,13 +531,7 @@ pub fn uncalled_decisions(
             module: Some(module.clone()),
             ..CoreUses::default()
         };
-        for item in &items {
-            if let syn::Item::Use(item) = item
-                && !test_only(&item.attrs)
-            {
-                scope.import("", &item.tree);
-            }
-        }
+        scope.declare(&items);
         for item in items {
             let mut uses = scope.within(None);
             uses.visit_item(&item);

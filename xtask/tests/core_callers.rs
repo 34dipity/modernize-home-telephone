@@ -130,6 +130,17 @@ fn a_core_call_reaches_only_the_decision_its_path_names() {
     );
 }
 #[test]
+fn a_production_import_applies_to_its_whole_scope_and_no_other() {
+    let core = [("", "pub fn decide() {}\npub fn check() {}\n")];
+    let production = [
+        "fn run() {\n    choose();\n}\nuse phone_core::decide as choose;\nmod first {\n    use phone_core::check as act;\n}\nmod second {\n    fn act() {}\n    fn run() {\n        act();\n    }\n}\n",
+    ];
+    assert_eq!(
+        xtask::assurance::uncalled_decisions(&core, &production).unwrap(),
+        ["check"]
+    );
+}
+#[test]
 fn a_core_method_needs_a_production_caller_of_its_own_type() {
     let core = [(
         "",
