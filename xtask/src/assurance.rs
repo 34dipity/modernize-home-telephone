@@ -143,6 +143,7 @@ pub fn check_mutants(value: &serde_json::Value, sources: &[&str]) -> anyhow::Res
 struct RuntimeNames {
     ghost: bool,
 }
+const NEGATIVE_CONTROL: &str = "negative_control_rejects_a_reopened_call";
 pub fn check_harnesses(source: &str, names: &[String]) -> anyhow::Result<()> {
     struct Assumptions {
         expressions: Vec<syn::Expr>,
@@ -182,15 +183,13 @@ pub fn check_harnesses(source: &str, names: &[String]) -> anyhow::Result<()> {
     let mut inventory = BTreeSet::new();
     for item in &parsed.items {
         if let syn::Item::Fn(function) = item {
-            if function.sig.ident == "negative_control_rejects_lost_ownership" {
+            if function.sig.ident == NEGATIVE_CONTROL {
                 let expected: syn::Block = syn::parse_quote!({
-                    let owner = CallId::new(1).unwrap();
-                    let line = Line::default().acquire(owner).unwrap();
-                    assert!(line.owner().is_none());
+                    assert!(Phase::Ended.apply(Action::Ring).is_ok());
                 });
                 ensure!(
                     *function.block == expected,
-                    "negative ownership control changed"
+                    "negative terminal call control changed"
                 );
             }
             let mut assumptions = Assumptions {
@@ -216,7 +215,7 @@ pub fn check_harnesses(source: &str, names: &[String]) -> anyhow::Result<()> {
                         .segments
                         .last()
                         .is_some_and(|segment| segment.ident == "proof")
-            }) && function.sig.ident != "negative_control_rejects_lost_ownership"
+            }) && function.sig.ident != NEGATIVE_CONTROL
             {
                 inventory.insert(format!("proofs::{}", function.sig.ident));
             }
@@ -328,6 +327,342 @@ pub fn check_length_guards(artifact: &str, numbers: &str) -> anyhow::Result<()> 
     }),"number length guard no longer refines the bounded scanner proof");
     Ok(())
 }
+/// The `phone_core` paths and every path segment or method name in a source.
+///
+/// Inside the core, `module` and `owner` resolve `crate`, `self`, `super`, `Self`, and local names.
+#[derive(Default)]
+struct CoreUses {
+    module: Option<String>,
+    owner: Option<String>,
+    imports: BTreeMap<String, String>,
+    globs: BTreeSet<String>,
+    items: BTreeSet<String>,
+    calls: BTreeSet<String>,
+}
+impl CoreUses {
+    fn within(&self, owner: Option<String>) -> Self {
+        let (module, imports) = (self.module.clone(), self.imports.clone());
+        Self {
+            module,
+            owner,
+            imports,
+            globs: self.globs.clone(),
+            ..Self::default()
+        }
+    }
+    fn scope(&self) -> (BTreeMap<String, String>, BTreeSet<String>) {
+        (self.imports.clone(), self.globs.clone())
+    }
+    fn root(&self, first: &str) -> Option<String> {
+        match (first, &self.module) {
+            ("phone_core", _) | ("crate", Some(_)) => Some("phone_core".to_owned()),
+            ("self", Some(module)) => Some(module.clone()),
+            ("super", Some(module)) => module
+                .rsplit_once("::")
+                .map(|(parent, _)| parent.to_owned()),
+            ("Self", _) => self.owner.clone(),
+            _ => self.imports.get(first).cloned().or_else(|| {
+                self.module
+                    .as_ref()
+                    .map(|module| format!("{module}::{first}"))
+            }),
+        }
+    }
+    /// Binds every import of a scope before its first reference, as Rust does.
+    fn declare<'a>(&mut self, items: impl IntoIterator<Item = &'a syn::Item>) {
+        for item in items {
+            if let syn::Item::Use(item) = item
+                && !test_only(&item.attrs)
+            {
+                self.import("", &item.tree);
+            }
+        }
+    }
+    fn import(&mut self, prefix: &str, tree: &syn::UseTree) {
+        let (alias, name) = match tree {
+            syn::UseTree::Path(path) if prefix.is_empty() => {
+                let Some(root) = self.root(&path.ident.to_string()) else {
+                    return;
+                };
+                return self.import(&format!("{root}::"), &path.tree);
+            }
+            syn::UseTree::Path(path) => {
+                return self.import(&format!("{prefix}{}::", path.ident), &path.tree);
+            }
+            syn::UseTree::Group(group) => {
+                return group
+                    .items
+                    .iter()
+                    .for_each(|tree| self.import(prefix, tree));
+            }
+            syn::UseTree::Name(name) => (&name.ident, &name.ident),
+            syn::UseTree::Rename(name) => (&name.rename, &name.ident),
+            syn::UseTree::Glob(_) => {
+                self.globs.insert(prefix.trim_end_matches("::").to_owned());
+                return;
+            }
+        };
+        self.imports
+            .insert(alias.to_string(), format!("{prefix}{name}"));
+    }
+    /// Records the path a name resolves to, and each path a glob import can supply for it.
+    fn path(&mut self, names: &[String]) {
+        let Some((first, rest)) = names.split_first() else {
+            return;
+        };
+        let globs: Vec<_> = self
+            .globs
+            .iter()
+            .map(|glob| format!("{glob}::{first}"))
+            .collect();
+        for mut full in self.root(first).into_iter().chain(globs) {
+            self.items.insert(full.clone());
+            for name in rest {
+                full = format!("{full}::{name}");
+                self.items.insert(full.clone());
+            }
+        }
+        self.calls.extend(names.iter().cloned());
+    }
+    /// Reads paths from macro arguments, which the syntax tree keeps as unparsed tokens.
+    fn tokens(&mut self, mut cursor: syn::buffer::Cursor<'_>) {
+        let (mut names, mut colons) = (vec![], 0);
+        while !cursor.eof() {
+            if let Some((ident, next)) = cursor.ident() {
+                if colons != 2 {
+                    self.path(&std::mem::take(&mut names));
+                }
+                (names, colons, cursor) = ([names, vec![ident.to_string()]].concat(), 0, next);
+                continue;
+            }
+            if let Some((punct, next)) = cursor.punct()
+                && punct.as_char() == ':'
+            {
+                (colons, cursor) = (colons + 1, next);
+                continue;
+            }
+            self.path(&std::mem::take(&mut names));
+            colons = 0;
+            if let Some((inner, _, _, next)) = cursor.any_group() {
+                self.tokens(inner);
+                cursor = next;
+            } else if let Some((_, next)) = cursor.token_tree() {
+                cursor = next;
+            }
+        }
+        self.path(&names);
+    }
+}
+fn test_only(attributes: &[syn::Attribute]) -> bool {
+    attributes.iter().any(|attribute| {
+        attribute.path().is_ident("cfg")
+            && attribute
+                .parse_args::<syn::Ident>()
+                .is_ok_and(|flag| flag == "test")
+    })
+}
+impl<'ast> Visit<'ast> for CoreUses {
+    fn visit_item(&mut self, item: &'ast syn::Item) {
+        let attributes: &[syn::Attribute] = match item {
+            syn::Item::Const(item) => &item.attrs,
+            syn::Item::Fn(item) => &item.attrs,
+            syn::Item::Impl(item) => &item.attrs,
+            syn::Item::Macro(item) => &item.attrs,
+            syn::Item::Mod(item) => &item.attrs,
+            syn::Item::Static(item) => &item.attrs,
+            syn::Item::Use(item) => &item.attrs,
+            _ => &[],
+        };
+        if !test_only(attributes) {
+            syn::visit::visit_item(self, item);
+        }
+    }
+    fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
+        let attributes: &[syn::Attribute] = match item {
+            syn::ImplItem::Const(item) => &item.attrs,
+            syn::ImplItem::Fn(item) => &item.attrs,
+            _ => &[],
+        };
+        if !test_only(attributes) {
+            syn::visit::visit_impl_item(self, item);
+        }
+    }
+    fn visit_file(&mut self, file: &'ast syn::File) {
+        let outer = self.scope();
+        self.declare(&file.items);
+        syn::visit::visit_file(self, file);
+        (self.imports, self.globs) = outer;
+    }
+    fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
+        let outer = self.scope();
+        (self.imports, self.globs) = Default::default();
+        self.declare(item.content.iter().flat_map(|(_, items)| items));
+        syn::visit::visit_item_mod(self, item);
+        (self.imports, self.globs) = outer;
+    }
+    fn visit_block(&mut self, block: &'ast syn::Block) {
+        let outer = self.scope();
+        self.declare(block.stmts.iter().filter_map(|statement| match statement {
+            syn::Stmt::Item(item) => Some(item),
+            _ => None,
+        }));
+        syn::visit::visit_block(self, block);
+        (self.imports, self.globs) = outer;
+    }
+    fn visit_path(&mut self, path: &'ast syn::Path) {
+        let names: Vec<_> = path
+            .segments
+            .iter()
+            .map(|segment| segment.ident.to_string())
+            .collect();
+        self.path(&names);
+        syn::visit::visit_path(self, path);
+    }
+    fn visit_macro(&mut self, call: &'ast syn::Macro) {
+        self.tokens(syn::buffer::TokenBuffer::new2(call.tokens.clone()).begin());
+        syn::visit::visit_macro(self, call);
+    }
+    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        self.calls.insert(call.method.to_string());
+        syn::visit::visit_expr_method_call(self, call);
+    }
+}
+/// Names each public decision of the core that no production source reaches, directly or through another decision.
+pub fn uncalled_decisions(
+    core: &[(&str, &str)],
+    production: &[&str],
+) -> anyhow::Result<Vec<String>> {
+    let mut decisions = BTreeMap::new();
+    let mut modules = vec![];
+    for (module, source) in core {
+        let module = match module {
+            &"" => "phone_core".to_owned(),
+            module => format!("phone_core::{module}"),
+        };
+        modules.push((module, syn::parse_file(source)?.items));
+    }
+    while let Some((module, items)) = modules.pop() {
+        let mut scope = CoreUses {
+            module: Some(module.clone()),
+            ..CoreUses::default()
+        };
+        scope.declare(&items);
+        for item in items {
+            let mut uses = scope.within(None);
+            uses.visit_item(&item);
+            let (owner, functions) = match item {
+                syn::Item::Mod(inner) if !test_only(&inner.attrs) => {
+                    let name = format!("{module}::{}", inner.ident);
+                    modules.extend(inner.content.map(|(_, items)| (name, items)));
+                    continue;
+                }
+                syn::Item::Fn(function) => (None, vec![(function.vis, function.sig.ident, uses)]),
+                syn::Item::Struct(data) => (None, vec![(data.vis, data.ident, uses)]),
+                syn::Item::Enum(data) => (None, vec![(data.vis, data.ident, uses)]),
+                syn::Item::Impl(implementation) if implementation.trait_.is_none() => {
+                    let syn::Type::Path(owner) = *implementation.self_ty else {
+                        continue;
+                    };
+                    let owner = &owner.path.segments.last().context("missing type")?.ident;
+                    let owner = format!("{module}::{owner}");
+                    let methods = implementation
+                        .items
+                        .into_iter()
+                        .filter_map(|item| match item {
+                            syn::ImplItem::Fn(method) => {
+                                let mut uses = scope.within(Some(owner.clone()));
+                                uses.visit_impl_item_fn(&method);
+                                Some((method.vis, method.sig.ident, uses))
+                            }
+                            _ => None,
+                        });
+                    let methods = methods.collect();
+                    (Some(owner), methods)
+                }
+                _ => continue,
+            };
+            for (visibility, name, uses) in functions {
+                let path = format!("{}::{name}", owner.as_ref().unwrap_or(&module));
+                let public = matches!(visibility, syn::Visibility::Public(_));
+                let (owner, name) = (owner.clone(), name.to_string());
+                decisions.insert(path, (owner, name, uses.items, uses.calls, public));
+            }
+        }
+    }
+    let mut uses = CoreUses::default();
+    for source in production {
+        uses.imports.clear();
+        uses.visit_file(&syn::parse_file(source)?);
+    }
+    let mut reached = BTreeSet::new();
+    while let Some(path) = decisions.iter().find_map(|(path, (owner, name, ..))| {
+        let nested = |path: &str| {
+            reached
+                .iter()
+                .any(|caller: &String| decisions[caller].2.contains(path))
+        };
+        let called = |name: &str| {
+            reached
+                .iter()
+                .any(|caller: &String| decisions[caller].3.contains(name))
+        };
+        let used = owner
+            .as_ref()
+            .is_none_or(|owner: &String| uses.items.contains(owner) || nested(owner));
+        let method = owner.is_some() && (uses.calls.contains(name) || called(name));
+        (!reached.contains(path) && (uses.items.contains(path) || nested(path) || used && method))
+            .then(|| path.clone())
+    }) {
+        reached.insert(path);
+    }
+    Ok(decisions
+        .into_iter()
+        .filter(|(path, (.., public))| *public && !reached.contains(path))
+        .map(|(path, _)| path["phone_core::".len()..].to_owned())
+        .collect())
+}
+/// Refuses each public `phone-core` decision that the server, its plugins, and this tool leave uncalled.
+pub fn core_callers(root: &Path) -> anyhow::Result<()> {
+    fn rust(directory: &Path, sources: &mut Vec<(String, String)>) -> anyhow::Result<()> {
+        for entry in std::fs::read_dir(directory)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                rust(&path, sources)?;
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                let stem = path.file_stem().and_then(|stem| stem.to_str());
+                let stem = stem.context("invalid source name")?.to_owned();
+                sources.push((stem, std::fs::read_to_string(&path)?));
+            }
+        }
+        Ok(())
+    }
+    let mut core = vec![];
+    rust(&root.join("crates/phone-core/src"), &mut core)?;
+    let core: Vec<_> = core
+        .iter()
+        .filter(|(module, _)| module != "proofs")
+        .map(|(module, source)| (if module == "lib" { "" } else { module }, source.as_str()))
+        .collect();
+    let mut production = vec![];
+    for entry in std::fs::read_dir(root.join("crates"))? {
+        let path = entry?.path();
+        if !path.ends_with("phone-core") {
+            rust(&path.join("src"), &mut production)?;
+        }
+    }
+    rust(&root.join("xtask/src"), &mut production)?;
+    let production: Vec<_> = production
+        .iter()
+        .map(|(_, source)| source.as_str())
+        .collect();
+    let uncalled = uncalled_decisions(&core, &production)?;
+    ensure!(
+        uncalled.is_empty(),
+        "public phone-core decisions lack a production caller: {}",
+        uncalled.join(", ")
+    );
+    Ok(())
+}
 pub fn contract_sources() -> anyhow::Result<()> {
     let artifact = std::fs::read_to_string("crates/phone-core/src/artifact.rs")?;
     check_ghost_erasure(&artifact)?;
@@ -338,7 +673,8 @@ pub fn contract_sources() -> anyhow::Result<()> {
     check_harnesses(
         &std::fs::read_to_string("crates/phone-core/src/proofs.rs")?,
         &names()?,
-    )
+    )?;
+    core_callers(Path::new("."))
 }
 #[derive(Clone, Copy, Debug, clap::ValueEnum, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -583,7 +919,7 @@ pub fn inside(check: Check) -> anyhow::Result<()> {
                         "--features",
                         "proof-negative-control",
                         "--harness",
-                        "negative_control_rejects_lost_ownership",
+                        NEGATIVE_CONTROL,
                         "-Z",
                         "loop-contracts",
                         "-Z",
@@ -604,11 +940,11 @@ pub fn inside(check: Check) -> anyhow::Result<()> {
                     && results[0]["status"] == "Failure"
                     && results[0]["checks"]
                         .as_array()
-                        .is_some_and(|checks| checks.iter().any(|check| check["status"]
-                            == "Failure"
-                            && check["category"] == "assertion"
-                            && check["function"]
-                                == "proofs::negative_control_rejects_lost_ownership")),
+                        .is_some_and(|checks| checks
+                            .iter()
+                            .any(|check| check["status"] == "Failure"
+                                && check["category"] == "assertion"
+                                && check["function"] == format!("proofs::{NEGATIVE_CONTROL}"))),
                 "the negative control did not fail for its intended assertion"
             );
             reject_broken_parser(

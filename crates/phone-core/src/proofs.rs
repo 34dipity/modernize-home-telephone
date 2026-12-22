@@ -134,34 +134,6 @@ fn streamed_byte_limits_refuse_overflow_and_preserve_the_exact_bound() {
     kani::cover!(current == usize::MAX && incoming > 0 && result.is_none());
 }
 
-#[kani::proof]
-fn deadlines_preserve_states_and_exact_integer_boundaries() {
-    use crate::timers::{Timeout, expired};
-    let phase = arbitrary_phase();
-    let elapsed: u64 = kani::any();
-    let screen: u32 = kani::any();
-    let ring: u32 = kani::any();
-    let message: u32 = kani::any();
-    let outbound: bool = kani::any();
-    let result = expired(phase, elapsed, screen, ring, message, outbound);
-    assert!(
-        (result == Timeout::Ring) == (phase == Phase::Screening && elapsed >= u64::from(screen))
-    );
-    assert!(
-        (result == Timeout::Message)
-            == (phase == Phase::Ringing && elapsed >= u64::from(ring) && !outbound)
-    );
-    assert!(
-        (result == Timeout::End)
-            == ((phase == Phase::Voicemail && elapsed >= u64::from(message))
-                || (phase == Phase::Ringing && elapsed >= u64::from(ring) && outbound)
-                || (phase == Phase::Offered && elapsed >= 5))
-    );
-    if matches!(phase, Phase::Connected | Phase::Held | Phase::Ended) {
-        assert!(result == Timeout::None);
-    }
-    kani::cover!(result == Timeout::Message && elapsed == u64::from(ring));
-}
 fn arbitrary_phase() -> Phase {
     kani::any()
 }
@@ -192,24 +164,8 @@ fn every_call_transition_has_its_declared_precondition() {
 
 #[cfg(feature = "proof-negative-control")]
 #[kani::proof]
-fn negative_control_rejects_lost_ownership() {
-    let owner = CallId::new(1).unwrap();
-    let line = Line::default().acquire(owner).unwrap();
-    assert!(line.owner().is_none());
-}
-
-#[kani::proof]
-fn identifiers_preserve_every_nonzero_value_and_refuse_zero() {
-    let value: u64 = kani::any();
-    match CallId::new(value) {
-        Ok(id) => {
-            assert!(value != 0);
-            assert!(id.get() == value);
-        }
-        Err(_) => assert!(value == 0),
-    }
-    kani::cover!(value == 0);
-    kani::cover!(value == u64::MAX);
+fn negative_control_rejects_a_reopened_call() {
+    assert!(Phase::Ended.apply(Action::Ring).is_ok());
 }
 
 #[kani::proof]
@@ -270,25 +226,13 @@ fn update_transitions_preserve_the_required_predecessors() {
 }
 
 #[kani::proof]
-fn routing_preserves_explicit_rules_and_rejects_suspected_spam() {
+fn routing_preserves_explicit_rules() {
     let rule: Rule = kani::any();
     let route = initial_route(rule);
     assert!((route == Route::Ring) == (rule == Rule::Allow));
     assert!((route == Route::End) == (rule == Rule::Block));
     assert!((route == Route::Screen) == (rule == Rule::Screen));
-    let classification: Classification = kani::any();
-    let route = classified_route(classification);
-    assert!(
-        (route == Route::End)
-            == matches!(
-                classification,
-                Classification::Spam | Classification::SuspectedSpam
-            )
-    );
-    assert!((route == Route::Ring) == (classification == Classification::Human));
-    assert!((route == Route::Voicemail) == (classification == Classification::Message));
-    assert!((route == Route::Continue) == (classification == Classification::Continue));
-    kani::cover!(classification == Classification::SuspectedSpam);
+    kani::cover!(rule == Rule::Screen);
 }
 
 #[kani::proof]
@@ -371,23 +315,6 @@ fn accepted_numbers_cannot_contain_dialplan_syntax() {
 }
 
 #[kani::proof]
-fn line_ownership_cannot_be_replaced() {
-    let first: u64 = kani::any();
-    let second: u64 = kani::any();
-    if let (Ok(first), Ok(second)) = (CallId::new(first), CallId::new(second)) {
-        let line = Line::default().acquire(first).unwrap();
-        assert!(Line::default().owner().is_none());
-        assert_eq!(line.owner(), Some(first));
-        assert_eq!(line.acquire(second), Err(Refusal::Busy));
-        assert_eq!(line.release(first).unwrap(), Line::default());
-        if first != second {
-            assert_eq!(line.release(second), Err(Refusal::WrongOwner));
-        }
-        kani::cover!(first != second);
-    }
-}
-
-#[kani::proof]
 fn terminal_calls_refuse_every_action() {
     let action: Action = kani::any();
     assert!(Phase::Ended.apply(action) == Err(Refusal::InvalidTransition));
@@ -453,32 +380,6 @@ fn recording_capacity_reserves_all_copies_without_integer_overflow() {
     kani::cover!(!allowed && pending == u64::MAX);
 }
 
-#[kani::proof]
-fn playback_marks_cannot_overrun_or_move_backwards() {
-    let bytes: u64 = kani::any();
-    let first: u64 = kani::any();
-    let second: u64 = kani::any();
-    let sent = Playback::default().sent(bytes).unwrap();
-    let extra: u64 = kani::any();
-    match sent.sent(extra) {
-        Ok(total) => assert_eq!(total.total_bytes(), bytes.checked_add(extra).unwrap()),
-        Err(_) => assert!(bytes.checked_add(extra).is_none()),
-    }
-    if let Ok(played) = sent.acknowledge(first) {
-        assert!(first <= bytes);
-        assert_eq!(played.queued_bytes(), bytes - first);
-        if let Ok(updated) = played.acknowledge(second) {
-            assert!(second >= first && second <= bytes);
-            assert_eq!(updated.played_ms(), second / 8);
-        }
-        assert_eq!(
-            played.acknowledge(second).is_ok(),
-            second >= first && second <= bytes
-        );
-        kani::cover!(first > 0);
-    }
-    assert_eq!(sent.acknowledge(first).is_ok(), first <= bytes);
-}
 #[kani::proof]
 fn unavailable_reception_preserves_ordinary_calls() {
     let rule: Rule = kani::any();

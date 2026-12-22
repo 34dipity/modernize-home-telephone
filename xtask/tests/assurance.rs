@@ -43,8 +43,8 @@ fn proof_inventory_and_assumptions_are_source_bound() {
     assert!(
         xtask::assurance::check_harnesses(
             &source.replace(
-                "assert!(line.owner().is_none());",
-                "assert!(line.owner().is_some());"
+                "assert!(Phase::Ended.apply(Action::Ring).is_ok());",
+                "assert!(Phase::Ended.apply(Action::Ring).is_err());"
             ),
             &names
         )
@@ -60,8 +60,8 @@ fn proof_inventory_and_assumptions_are_source_bound() {
     assert!(
         xtask::assurance::check_harnesses(
             &source.replace(
-                "let first: u64 = kani::any();",
-                "kani::assume(false); let first: u64 = kani::any();"
+                "let ended_at: u64 = kani::any();",
+                "kani::assume(false); let ended_at: u64 = kani::any();"
             ),
             &names
         )

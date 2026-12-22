@@ -8,23 +8,14 @@ pub mod directory;
 pub mod home;
 pub mod notification;
 pub mod plugins;
-pub mod timers;
 pub mod update;
 
 pub const MAX_DIAL_NUMBER_BYTES: usize = 32;
-const PCMU_BYTES_PER_MILLISECOND: u64 = 8;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CallId(u64);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Refusal {
-    InvalidId,
     Busy,
-    WrongOwner,
     InvalidTransition,
-    Overflow,
-    InvalidAcknowledgement,
     InvalidNumber,
 }
 
@@ -48,43 +39,6 @@ impl<'a> DialNumber<'a> {
     }
     pub const fn bytes(self) -> &'a [u8] {
         self.0
-    }
-}
-
-impl CallId {
-    pub const fn new(value: u64) -> Result<Self, Refusal> {
-        if value == 0 {
-            Err(Refusal::InvalidId)
-        } else {
-            Ok(Self(value))
-        }
-    }
-
-    pub const fn get(self) -> u64 {
-        self.0
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct Line {
-    owner: Option<CallId>,
-}
-
-impl Line {
-    pub const fn owner(self) -> Option<CallId> {
-        self.owner
-    }
-    pub fn acquire(self, id: CallId) -> Result<Self, Refusal> {
-        match self.owner {
-            None => Ok(Self { owner: Some(id) }),
-            Some(_) => Err(Refusal::Busy),
-        }
-    }
-    pub fn release(self, id: CallId) -> Result<Self, Refusal> {
-        match self.owner {
-            Some(owner) if owner == id => Ok(Self::default()),
-            None | Some(_) => Err(Refusal::WrongOwner),
-        }
     }
 }
 
@@ -149,29 +103,11 @@ pub enum Route {
     Voicemail,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(kani, derive(kani::Arbitrary))]
-pub enum Classification {
-    Continue,
-    Spam,
-    SuspectedSpam,
-    Human,
-    Message,
-}
-
 pub fn initial_route(rule: Rule) -> Route {
     match rule {
         Rule::Allow => Route::Ring,
         Rule::Block => Route::End,
         Rule::Screen => Route::Screen,
-    }
-}
-pub fn classified_route(classification: Classification) -> Route {
-    match classification {
-        Classification::Continue => Route::Continue,
-        Classification::Spam | Classification::SuspectedSpam => Route::End,
-        Classification::Human => Route::Ring,
-        Classification::Message => Route::Voicemail,
     }
 }
 
@@ -225,43 +161,6 @@ pub fn recording_capacity(used: u64, pending: u64, maximum: u64, limit: u64, fre
         && used
             .checked_add(reserved)
             .is_some_and(|total| total <= limit)
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct Playback {
-    sent: u64,
-    acknowledged: u64,
-}
-
-impl Playback {
-    pub const fn total_bytes(self) -> u64 {
-        self.sent
-    }
-    pub const fn acknowledged_bytes(self) -> u64 {
-        self.acknowledged
-    }
-    pub fn sent(self, bytes: u64) -> Result<Self, Refusal> {
-        match self.sent.checked_add(bytes) {
-            Some(sent) => Ok(Self { sent, ..self }),
-            None => Err(Refusal::Overflow),
-        }
-    }
-    pub fn acknowledge(self, bytes: u64) -> Result<Self, Refusal> {
-        if bytes >= self.acknowledged && bytes <= self.sent {
-            Ok(Self {
-                acknowledged: bytes,
-                ..self
-            })
-        } else {
-            Err(Refusal::InvalidAcknowledgement)
-        }
-    }
-    pub fn played_ms(self) -> u64 {
-        self.acknowledged / PCMU_BYTES_PER_MILLISECOND
-    }
-    pub fn queued_bytes(self) -> u64 {
-        self.sent - self.acknowledged
-    }
 }
 
 #[cfg(kani)]
