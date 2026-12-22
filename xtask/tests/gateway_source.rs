@@ -23,9 +23,12 @@ fn the_telephone_server_and_the_gateway_come_from_one_revision() {
     assert_eq!(deployed.len(), 40, "{deployed}");
     let manifest: toml::Value = toml::from_str(MANIFEST).unwrap();
     let client = &manifest["dependencies"]["rusterisk-client"];
-    let locked = revision_after(LOCK, "P4suta/Rusterisk?rev=");
-    assert!(!locked.is_empty());
-    let mut used: Vec<_> = client["rev"].as_str().into_iter().chain(locked).collect();
+    let requested = revision_after(LOCK, "P4suta/Rusterisk?rev=");
+    assert!(!requested.is_empty());
+    let resolved = revision_after(LOCK, &format!("P4suta/Rusterisk?rev={deployed}#"));
+    assert_eq!(resolved.len(), requested.len());
+    let mut used: Vec<_> = client["rev"].as_str().into_iter().collect();
+    used.extend(requested.into_iter().chain(resolved));
     used.dedup();
     assert_eq!(used, [deployed]);
 }
