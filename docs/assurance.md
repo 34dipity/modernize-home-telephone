@@ -80,9 +80,11 @@ Native report upload and the final evidence check exercise the real file-permiss
 The [Kani inventory](../verification/contracts.toml) imports executable production functions from `phone-core`.
 It covers every call and update action, terminal state refusal, number validation, directory number normalization, shared caller labels, path traversal refusal, routing, retention, input lengths, and streamed byte budgets.
 The contract source check refuses a public `phone-core` function, method, struct, or enum that the server, its plugins, and the xtask management tool don't reach.
-It resolves `phone_core` paths through imports and macro arguments, skips inline unit test modules, and follows calls through private core helpers.
-A method counts as reached when production code names its type and calls any method with the same name.
+It resolves paths through the imports of each scope, glob imports, and macro arguments, and it ignores items that compile only for tests.
+It follows core calls by their full paths through private helpers and inline modules.
+A method counts as reached when production code or a reached decision names its type and calls any method with the same name.
 The check can miss an unused method that shares its name with a called one.
+A glob import supplies a candidate path for every name, so a local item that shadows a glob-imported decision can also hide a missing caller.
 Enums use their complete generated domains.
 Integer properties quantify the declared Rust integer domains, including zero, exact limits, integer extrema, checked overflow, and clock regression where applicable.
 The proof target uses 64-bit integer and pointer semantics, matching the intended ARM64 runtime's integer widths.
