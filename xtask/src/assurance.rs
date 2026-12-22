@@ -461,15 +461,24 @@ pub fn uncalled_decisions(
     production: &[&str],
 ) -> anyhow::Result<Vec<String>> {
     let mut decisions = BTreeMap::new();
+    let mut modules = vec![];
     for (module, source) in core {
         let module = match module {
             &"" => "phone_core".to_owned(),
             module => format!("phone_core::{module}"),
         };
-        for item in syn::parse_file(source)?.items {
+        modules.push((module, syn::parse_file(source)?.items));
+    }
+    while let Some((module, items)) = modules.pop() {
+        for item in items {
             let mut uses = CoreUses::default();
             uses.visit_item(&item);
             let (owner, functions) = match item {
+                syn::Item::Mod(inner) if !test_only(&inner.attrs) => {
+                    let name = format!("{module}::{}", inner.ident);
+                    modules.extend(inner.content.map(|(_, items)| (name, items)));
+                    continue;
+                }
                 syn::Item::Fn(function) => (None, vec![(function.vis, function.sig.ident, uses)]),
                 syn::Item::Struct(data) => (None, vec![(data.vis, data.ident, uses)]),
                 syn::Item::Enum(data) => (None, vec![(data.vis, data.ident, uses)]),

@@ -102,6 +102,18 @@ fn a_core_decision_called_only_by_test_items_is_refused() {
     );
 }
 #[test]
+fn a_public_decision_inside_an_inline_core_module_needs_a_caller() {
+    let core = [(
+        "",
+        "pub mod extra {\n    pub fn used() {}\n    pub fn unused() {}\n}\n#[cfg(test)]\nmod tests {\n    pub fn helper() {}\n}\n",
+    )];
+    let production = ["fn run() {\n    phone_core::extra::used();\n}\n"];
+    assert_eq!(
+        xtask::assurance::uncalled_decisions(&core, &production).unwrap(),
+        ["extra::unused"]
+    );
+}
+#[test]
 fn a_core_method_needs_a_production_caller_of_its_own_type() {
     let core = [(
         "",
