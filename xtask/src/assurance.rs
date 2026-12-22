@@ -400,16 +400,38 @@ impl CoreUses {
         self.path(&names);
     }
 }
+fn test_only(attributes: &[syn::Attribute]) -> bool {
+    attributes.iter().any(|attribute| {
+        attribute.path().is_ident("cfg")
+            && attribute
+                .parse_args::<syn::Ident>()
+                .is_ok_and(|flag| flag == "test")
+    })
+}
 impl<'ast> Visit<'ast> for CoreUses {
-    fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
-        let test = |attribute: &syn::Attribute| {
-            attribute.path().is_ident("cfg")
-                && attribute
-                    .parse_args::<syn::Ident>()
-                    .is_ok_and(|flag| flag == "test")
+    fn visit_item(&mut self, item: &'ast syn::Item) {
+        let attributes: &[syn::Attribute] = match item {
+            syn::Item::Const(item) => &item.attrs,
+            syn::Item::Fn(item) => &item.attrs,
+            syn::Item::Impl(item) => &item.attrs,
+            syn::Item::Macro(item) => &item.attrs,
+            syn::Item::Mod(item) => &item.attrs,
+            syn::Item::Static(item) => &item.attrs,
+            syn::Item::Use(item) => &item.attrs,
+            _ => &[],
         };
-        if !item.attrs.iter().any(test) {
-            syn::visit::visit_item_mod(self, item);
+        if !test_only(attributes) {
+            syn::visit::visit_item(self, item);
+        }
+    }
+    fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
+        let attributes: &[syn::Attribute] = match item {
+            syn::ImplItem::Const(item) => &item.attrs,
+            syn::ImplItem::Fn(item) => &item.attrs,
+            _ => &[],
+        };
+        if !test_only(attributes) {
+            syn::visit::visit_impl_item(self, item);
         }
     }
     fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {

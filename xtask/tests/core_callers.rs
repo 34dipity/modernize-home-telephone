@@ -91,6 +91,17 @@ fn a_core_decision_called_only_by_unit_tests_is_refused() {
     );
 }
 #[test]
+fn a_core_decision_called_only_by_test_items_is_refused() {
+    let core = [("", "pub fn decide() {}\npub fn check() {}\n")];
+    let production = [
+        "#[cfg(test)]\n#[test]\nfn decides() {\n    phone_core::decide();\n}\nstruct Kind;\nimpl Kind {\n    #[cfg(test)]\n    fn checks() {\n        phone_core::check();\n    }\n}\n",
+    ];
+    assert_eq!(
+        xtask::assurance::uncalled_decisions(&core, &production).unwrap(),
+        ["check", "decide"]
+    );
+}
+#[test]
 fn a_core_method_needs_a_production_caller_of_its_own_type() {
     let core = [(
         "",
