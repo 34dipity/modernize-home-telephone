@@ -3,8 +3,8 @@ packages:
   - codegen
   - mutation
 overrides:
-  typed-rest-client>qs: 6.17.1
-  '@stryker-mutator/core>minimatch': 11.0.13
+  typed-rest-client>qs: 6.17.2
+  '@stryker-mutator/core>minimatch': 11.0.19
 packageExtensions:
   '@stryker-mutator/core@10.1.1':
     dependencies:

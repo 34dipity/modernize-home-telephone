@@ -3,8 +3,8 @@ packages:
   - mutation
   - packages/*
 overrides:
-  typed-rest-client>qs: 6.16.1
-  minimatch@10.2.6: 11.0.13
+  typed-rest-client>qs: 6.17.2
+  minimatch@10.2.6: 11.0.19
   '@sveltejs/vite-plugin-svelte>deepmerge': '-'
 packageExtensions:
   '@sveltejs/vite-plugin-svelte@7.3.1':
