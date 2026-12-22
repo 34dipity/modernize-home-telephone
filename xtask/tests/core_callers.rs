@@ -114,6 +114,22 @@ fn a_public_decision_inside_an_inline_core_module_needs_a_caller() {
     );
 }
 #[test]
+fn a_core_call_reaches_only_the_decision_its_path_names() {
+    let core = [
+        (
+            "",
+            "pub mod other;\npub mod policy;\nuse crate::policy::decide as choose;\npub fn entry() {\n    other::helper();\n    choose()\n}\npub fn helper() {}\n",
+        ),
+        ("other", "pub fn helper() {}\n"),
+        ("policy", "pub fn decide() {}\n"),
+    ];
+    let production = ["fn run() {\n    phone_core::entry();\n}\n"];
+    assert_eq!(
+        xtask::assurance::uncalled_decisions(&core, &production).unwrap(),
+        ["helper"]
+    );
+}
+#[test]
 fn a_core_method_needs_a_production_caller_of_its_own_type() {
     let core = [(
         "",

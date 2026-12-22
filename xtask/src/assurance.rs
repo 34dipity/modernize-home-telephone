@@ -328,16 +328,49 @@ pub fn check_length_guards(artifact: &str, numbers: &str) -> anyhow::Result<()> 
     Ok(())
 }
 /// The `phone_core` paths and every path segment or method name in a source.
+///
+/// Inside the core, `module` and `owner` resolve `crate`, `self`, `super`, `Self`, and local names.
 #[derive(Default)]
 struct CoreUses {
+    module: Option<String>,
+    owner: Option<String>,
     imports: BTreeMap<String, String>,
     items: BTreeSet<String>,
     calls: BTreeSet<String>,
 }
 impl CoreUses {
+    fn within(&self, owner: Option<String>) -> Self {
+        let (module, imports) = (self.module.clone(), self.imports.clone());
+        Self {
+            module,
+            owner,
+            imports,
+            ..Self::default()
+        }
+    }
+    fn root(&self, first: &str) -> Option<String> {
+        match (first, &self.module) {
+            ("phone_core", _) | ("crate", Some(_)) => Some("phone_core".to_owned()),
+            ("self", Some(module)) => Some(module.clone()),
+            ("super", Some(module)) => module
+                .rsplit_once("::")
+                .map(|(parent, _)| parent.to_owned()),
+            ("Self", _) => self.owner.clone(),
+            _ => self.imports.get(first).cloned().or_else(|| {
+                self.module
+                    .as_ref()
+                    .map(|module| format!("{module}::{first}"))
+            }),
+        }
+    }
     fn import(&mut self, prefix: &str, tree: &syn::UseTree) {
         let (alias, name) = match tree {
-            syn::UseTree::Path(path) if prefix.is_empty() && path.ident != "phone_core" => return,
+            syn::UseTree::Path(path) if prefix.is_empty() => {
+                let Some(root) = self.root(&path.ident.to_string()) else {
+                    return;
+                };
+                return self.import(&format!("{root}::"), &path.tree);
+            }
             syn::UseTree::Path(path) => {
                 return self.import(&format!("{prefix}{}::", path.ident), &path.tree);
             }
@@ -358,11 +391,7 @@ impl CoreUses {
         let Some((first, rest)) = names.split_first() else {
             return;
         };
-        let root = match first.as_str() {
-            "phone_core" => Some(first.clone()),
-            _ => self.imports.get(first).cloned(),
-        };
-        if let Some(mut full) = root {
+        if let Some(mut full) = self.root(first) {
             self.items.insert(full.clone());
             for name in rest {
                 full = format!("{full}::{name}");
@@ -470,8 +499,19 @@ pub fn uncalled_decisions(
         modules.push((module, syn::parse_file(source)?.items));
     }
     while let Some((module, items)) = modules.pop() {
+        let mut scope = CoreUses {
+            module: Some(module.clone()),
+            ..CoreUses::default()
+        };
+        for item in &items {
+            if let syn::Item::Use(item) = item
+                && !test_only(&item.attrs)
+            {
+                scope.import("", &item.tree);
+            }
+        }
         for item in items {
-            let mut uses = CoreUses::default();
+            let mut uses = scope.within(None);
             uses.visit_item(&item);
             let (owner, functions) = match item {
                 syn::Item::Mod(inner) if !test_only(&inner.attrs) => {
@@ -487,25 +527,28 @@ pub fn uncalled_decisions(
                         continue;
                     };
                     let owner = &owner.path.segments.last().context("missing type")?.ident;
+                    let owner = format!("{module}::{owner}");
                     let methods = implementation
                         .items
                         .into_iter()
                         .filter_map(|item| match item {
                             syn::ImplItem::Fn(method) => {
-                                let mut uses = CoreUses::default();
+                                let mut uses = scope.within(Some(owner.clone()));
                                 uses.visit_impl_item_fn(&method);
                                 Some((method.vis, method.sig.ident, uses))
                             }
                             _ => None,
                         });
-                    (Some(format!("{module}::{owner}")), methods.collect())
+                    let methods = methods.collect();
+                    (Some(owner), methods)
                 }
                 _ => continue,
             };
             for (visibility, name, uses) in functions {
                 let path = format!("{}::{name}", owner.as_ref().unwrap_or(&module));
                 let public = matches!(visibility, syn::Visibility::Public(_));
-                decisions.insert(path, (owner.clone(), name.to_string(), uses.calls, public));
+                let (owner, name) = (owner.clone(), name.to_string());
+                decisions.insert(path, (owner, name, uses.items, uses.calls, public));
             }
         }
     }
@@ -516,17 +559,21 @@ pub fn uncalled_decisions(
     }
     let mut reached = BTreeSet::new();
     while let Some(path) = decisions.iter().find_map(|(path, (owner, name, ..))| {
-        let nested = |name: &str| {
+        let nested = |path: &str| {
             reached
                 .iter()
-                .any(|caller: &String| decisions[caller].2.contains(name))
+                .any(|caller: &String| decisions[caller].2.contains(path))
         };
-        let used = owner.as_ref().is_none_or(|owner: &String| {
-            let (_, ident) = owner.rsplit_once("::").unwrap_or_default();
-            uses.items.contains(owner) || nested(ident)
-        });
-        let method = owner.is_some() && uses.calls.contains(name);
-        (!reached.contains(path) && (uses.items.contains(path) || used && (method || nested(name))))
+        let called = |name: &str| {
+            reached
+                .iter()
+                .any(|caller: &String| decisions[caller].3.contains(name))
+        };
+        let used = owner
+            .as_ref()
+            .is_none_or(|owner: &String| uses.items.contains(owner) || nested(owner));
+        let method = owner.is_some() && (uses.calls.contains(name) || called(name));
+        (!reached.contains(path) && (uses.items.contains(path) || nested(path) || used && method))
             .then(|| path.clone())
     }) {
         reached.insert(path);
