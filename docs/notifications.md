@@ -2,7 +2,7 @@
 
 The telephone service can publish Japanese incoming call notifications to ntfy.
 Publication stays off until the configuration includes ntfy and a publisher token.
-The [Raspberry Pi monitoring service](https://github.com/P4suta/raspberrypi-bootstrap/blob/main/docs/monitoring.md) already supplies a private authenticated server and the `home-status` iPhone subscription.
+The [Raspberry Pi monitoring service](https://github.com/34dipity/raspberrypi-bootstrap/blob/main/docs/monitoring.md) already supplies a private authenticated server and the `home-status` iPhone subscription.
 Use that service without changing its running configuration.
 
 ## Configuration

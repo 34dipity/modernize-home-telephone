@@ -58,7 +58,7 @@ The gateway binds browser media to the address supplied to `init --address`, whi
 The path must reach the Pi's Real-time Transport Protocol (RTP) range, 10000 through 10099, over the User Datagram Protocol (UDP).
 The HT813 needs local network access to port 5060 for SIP over UDP and the RTP range.
 The gateway listens for the HT813 on the same address, so set the HT813 SIP server to that address.
-Rusterisk serves its [call API](https://github.com/P4suta/Rusterisk/blob/main/docs/call-api.md) on loopback port 8088.
+Rusterisk serves its [call API](https://github.com/34dipity/Rusterisk/blob/main/docs/call-api.md) on loopback port 8088.
 The gateway reads `config/gateway/rusterisk.toml`, keeps its call history under `gateway`, and stores recorded wave files under `spool/recording`.
 The gateway answers an outside call only for the number `home`, which the generated HT813 settings name as the user of `Unconditional Call Forward to VoIP`.
 Earlier releases accepted every number, so check the HT813 before an update.
