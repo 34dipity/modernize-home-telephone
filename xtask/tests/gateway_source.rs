@@ -16,16 +16,16 @@ fn revision_after<'a>(text: &'a str, marker: &str) -> Vec<&'a str> {
 
 #[test]
 fn the_telephone_server_and_the_gateway_come_from_one_revision() {
-    let deployed = revision_after(DOCKERFILE, "P4suta/Rusterisk/tar.gz/");
+    let requested = revision_after(LOCK, "34dipity/Rusterisk?rev=");
+    assert!(!requested.is_empty());
+    let deployed = revision_after(DOCKERFILE, "34dipity/Rusterisk/tar.gz/");
     let [deployed] = deployed[..] else {
         panic!("{deployed:?}");
     };
     assert_eq!(deployed.len(), 40, "{deployed}");
     let manifest: toml::Value = toml::from_str(MANIFEST).unwrap();
     let client = &manifest["dependencies"]["rusterisk-client"];
-    let requested = revision_after(LOCK, "P4suta/Rusterisk?rev=");
-    assert!(!requested.is_empty());
-    let resolved = revision_after(LOCK, &format!("P4suta/Rusterisk?rev={deployed}#"));
+    let resolved = revision_after(LOCK, &format!("34dipity/Rusterisk?rev={deployed}#"));
     assert_eq!(resolved.len(), requested.len());
     let mut used: Vec<_> = client["rev"].as_str().into_iter().collect();
     used.extend(requested.into_iter().chain(resolved));
