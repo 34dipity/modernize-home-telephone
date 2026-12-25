@@ -124,7 +124,7 @@ The catalog's completeness check applies to its declared Rust test inventory.
 
 Admission tests make the call history refuse a new row and observe that the gateway keeps the call and rings the handset.
 Readiness tests keep the gateway's requests responsive while its event stream fails.
-The [snapshot of the call API](https://github.com/P4suta/Rusterisk/blob/main/docs/call-api.md) lists the calls after a reconnection, and the server continues the call that its history already has.
+The [snapshot of the call API](https://github.com/34dipity/Rusterisk/blob/main/docs/call-api.md) lists the calls after a reconnection, and the server continues the call that its history already has.
 
 Provider-response tests inject authentication, rate-limit, server, schema, fixed-length overflow, and streamed overflow faults.
 A causal barrier stalls one transcription request while another call's recording must become durable through the independent capture worker.
@@ -286,7 +286,7 @@ The telephone line rings the handset without the telephone server, and the call 
 The gateway ends an answered call after 32 seconds without an `ACK`, so the longer call detects an unreachable Contact.
 A last case removes the gateway from its network while the handset rings, and the next call must connect without a restart.
 Native counterexamples reject other phones, unanswered handsets, separate conversations, and incomplete SIP counters.
-The [Rusterisk authentication contract](https://github.com/P4suta/Rusterisk/blob/main/docs/inbound-sip-authentication.md) distinguishes the digest identity from the displayed caller number.
+The [Rusterisk authentication contract](https://github.com/34dipity/Rusterisk/blob/main/docs/inbound-sip-authentication.md) distinguishes the digest identity from the displayed caller number.
 The fixture establishes the software contract without assuming the HT813's unobserved caller identity headers.
 
 ## Exercise deployment and preserve limits

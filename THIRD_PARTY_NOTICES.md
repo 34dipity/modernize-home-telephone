@@ -29,7 +29,7 @@ The runtime images also contain Debian packages under their package-specific ter
 The optional Public Phonebook sync downloads directory data at run time, and each record keeps its source's reuse terms.
 The project distributes no directory data.
 
-The gateway builds [Rusterisk](https://github.com/P4suta/Rusterisk) from the digest-pinned source in `deploy/rusterisk/Dockerfile`.
+The gateway builds [Rusterisk](https://github.com/34dipity/Rusterisk) from the digest-pinned source in `deploy/rusterisk/Dockerfile`.
 The archive at `gateway-source/rusterisk.tar.gz` is the unchanged source of the build.
 The image includes both Rusterisk licenses.
 The archive retains the upstream source notices.
