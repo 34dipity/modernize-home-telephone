@@ -1,4 +1,4 @@
-FROM rust:1.99.1-trixie@sha256:edc584c5d2f915bcc5b08049987e7a492ccb8ab188444daf0a870b3ef82a3b2e
+FROM rust:1.101.0-trixie@sha256:5acc77a1b13f4770295cabb9bec92ad15fea1f773af2e468a26af954b2fb31be
 
 ENV CARGO_BUILD_JOBS=2
 RUN cargo install --locked cargo-mutants --version 27.1.0 && cargo install --locked kani-verifier --version 0.68.0
